@@ -59,6 +59,8 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=8", "pytest-socket>=0.7"]
+# black is pinned so that local runs and CI format code identically
+dev = ["black==26.12.0"]
 
 [project.scripts]
 argo2argoqc_bgc = "scripts.argo2argoqc_bgc:main"
@@ -89,6 +91,9 @@ crocolaketools = [
     "config/dask_cluster.example.yaml",
     "utils/parse_yaml_argo_gdac.sh",
 ]
+
+[tool.black]
+target-version = ["py311"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

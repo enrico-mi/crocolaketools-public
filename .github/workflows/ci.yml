@@ -13,6 +13,21 @@ on:
       - main
 
 jobs:
+  black:
+    name: code style (black)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # use_pyproject installs the black version pinned in pyproject.toml's dev extra
+      - name: Check formatting
+        uses: psf/black@stable
+        with:
+          options: "--check --diff"
+          use_pyproject: true
+
   tests-pip-downloader:
     name: downloader tests (pip, py=${{ matrix.python-version }})
     runs-on: ubuntu-latest

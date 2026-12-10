@@ -48,7 +48,7 @@ When submitting a pull request, please ensure the following:
 
 Please adhere to the following coding standards:
 
-- Follow the PEP 8 style guide for Python code.
+- Format Python code with [black](https://black.readthedocs.io/). Install the pinned version with `pip install -e '.[dev]'` and run `black .` before committing. CI runs `black --check` and fails if any file would be reformatted.
 - Write clear and concise commit messages.
 - Comment your code where necessary to explain complex logic.
 
