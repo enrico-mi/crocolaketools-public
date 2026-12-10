@@ -22,13 +22,14 @@ from crocolaketools.converter.converter import Converter
 from crocolaketools.converter.dask_tools import daskTools
 from crocolaketools.config import config_paths as cfgp
 from crocolaketools.converter.generate_schema import generateSchema
+
 ##########################################################################
 
 #: Files converted at a time when datasets.yaml does not say.
 DEFAULT_CHUNK_SIZE = 1000
 
-class ConverterArgoGDAC(Converter):
 
+class ConverterArgoGDAC(Converter):
     """class ConverterSprayGliders: methods to generate parquet schemas for
     Spray Gliders netCDF files
 
@@ -38,7 +39,15 @@ class ConverterArgoGDAC(Converter):
     # Constructors/Destructors                                           #
     # ------------------------------------------------------------------ #
 
-    def __init__(self, flists=None, metadata=None, db_types=None, outdir_parquet=None, schema_path=None, db=None):
+    def __init__(
+        self,
+        flists=None,
+        metadata=None,
+        db_types=None,
+        outdir_parquet=None,
+        schema_path=None,
+        db=None,
+    ):
         if not db == "ARGO-GDAC":
             raise ValueError("Database must be ARGO-GDAC.")
 
@@ -59,11 +68,18 @@ class ConverterArgoGDAC(Converter):
     # Methods                                                            #
     # ------------------------------------------------------------------ #
 
-## Convert series of argo files
+    ## Convert series of argo files
     @staticmethod
-    def convert_dask_tools(flists, metadata, db_names, outdir_parquet,
-                           schema_path, cluster_key=None, client=None,
-                           chunk_size=None):
+    def convert_dask_tools(
+        flists,
+        metadata,
+        db_names,
+        outdir_parquet,
+        schema_path,
+        cluster_key=None,
+        client=None,
+        chunk_size=None,
+    ):
         """Performs conversion by building compute graph and triggering
         operations; note that this conversion is quite different from the other
         converters because of the specificity of Argo's data (multiple files
@@ -102,10 +118,10 @@ class ConverterArgoGDAC(Converter):
             schema_fname = genSchema.schema_fname
             print("Schema file for " + db_name + " database: " + str(schema_fname))
 
-            if db_name=="PHY":
+            if db_name == "PHY":
                 flist = flist_phy
                 metadata = metadata_phy
-            elif db_name=="BGC":
+            elif db_name == "BGC":
                 flist = flist_bgc
                 metadata = metadata_bgc
 
@@ -120,8 +136,10 @@ class ConverterArgoGDAC(Converter):
             # convert metadata
             if len(metadata) > 0:
                 metadata_dir = Path(outdir_parquet) / "metadata"
-                metadata_dir.mkdir(parents = True, exist_ok = True)
-                parquet_filename = metadata_dir / ("Argo" + db_name + "_metadata.parquet")
+                metadata_dir.mkdir(parents=True, exist_ok=True)
+                parquet_filename = metadata_dir / (
+                    "Argo" + db_name + "_metadata.parquet"
+                )
                 metadata.to_parquet(parquet_filename)
                 print("Metadata stored to " + str(parquet_filename) + ".")
 
@@ -136,11 +154,11 @@ class ConverterArgoGDAC(Converter):
 
             try:
                 daskConverter = daskTools(
-                    db_type = db_name,
-                    out_dir = outdir_parquet,
-                    flist = flist,
-                    schema_path = schema_fname,
-                    chunk = chunk,
+                    db_type=db_name,
+                    out_dir=outdir_parquet,
+                    flist=flist,
+                    schema_path=schema_fname,
+                    chunk=chunk,
                 )
 
                 daskConverter.convert_to_parquet()

@@ -13,14 +13,15 @@ import logging
 import pandas as pd
 from crocolaketools import db_params
 from crocolaketools.converter.converter import Converter
+
 ##########################################################################
 
 # Set up logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-class ConverterCPR(Converter):
 
+class ConverterCPR(Converter):
     """class ConverterCPR: methods to generate parquet schemas for
     Continuous Plankton Recorder (CPR) database
 
@@ -30,10 +31,32 @@ class ConverterCPR(Converter):
     # Constructors/Destructors                                           #
     # ------------------------------------------------------------------ #
 
-    def __init__(self, db=None, db_type=None, input_path=None, outdir_pq=None, outdir_schema=None, fname_pq=None, add_derived_vars=False, overwrite=False, tmp_path=None):
+    def __init__(
+        self,
+        db=None,
+        db_type=None,
+        input_path=None,
+        outdir_pq=None,
+        outdir_schema=None,
+        fname_pq=None,
+        add_derived_vars=False,
+        overwrite=False,
+        tmp_path=None,
+    ):
         if not db == "CPR":
             raise ValueError("Database must be CPR.")
-        Converter.__init__(self, db, db_type, input_path, outdir_pq, outdir_schema, fname_pq, add_derived_vars, overwrite, tmp_path)
+        Converter.__init__(
+            self,
+            db,
+            db_type,
+            input_path,
+            outdir_pq,
+            outdir_schema,
+            fname_pq,
+            add_derived_vars,
+            overwrite,
+            tmp_path,
+        )
 
     # ------------------------------------------------------------------ #
     # Methods                                                            #
@@ -82,24 +105,25 @@ class ConverterCPR(Converter):
 
         # Convert CPR date column to datetime
         logger.info("Converting CPR date column to datetime")
-        if 'JULD' in df.columns:
-            df['JULD'] = pd.to_datetime(df['JULD'])
-        elif all(col in df.columns for col in ['Year', 'Month', 'Day', 'Hour']):
-            df['JULD'] = pd.to_datetime(df[['Year', 'Month', 'Day', 'Hour']])
+        if "JULD" in df.columns:
+            df["JULD"] = pd.to_datetime(df["JULD"])
+        elif all(col in df.columns for col in ["Year", "Month", "Day", "Hour"]):
+            df["JULD"] = pd.to_datetime(df[["Year", "Month", "Day", "Hour"]])
         else:
             warnings.warn("No valid date columns found. Unable to construct 'JULD'.")
 
         # Ensure data types match the Crocolake schema
-        if 'LATITUDE' in df.columns:
-            df['LATITUDE'] = df['LATITUDE'].astype('float32')
-        if 'LONGITUDE' in df.columns:
-            df['LONGITUDE'] = df['LONGITUDE'].astype('float32')
-        if 'PLATFORM_NUMBER' in df.columns:
-            df['PLATFORM_NUMBER'] = df['PLATFORM_NUMBER'].astype('string')
+        if "LATITUDE" in df.columns:
+            df["LATITUDE"] = df["LATITUDE"].astype("float32")
+        if "LONGITUDE" in df.columns:
+            df["LONGITUDE"] = df["LONGITUDE"].astype("float32")
+        if "PLATFORM_NUMBER" in df.columns:
+            df["PLATFORM_NUMBER"] = df["PLATFORM_NUMBER"].astype("string")
 
         df = super().standardize_data(df)
 
         return df
+
 
 ##########################################################################
 if __name__ == "__main__":

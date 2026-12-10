@@ -19,17 +19,17 @@ import pandas as pd
 import pyarrow as pa
 import pyarrow.parquet as pq
 import xarray as xr
-from crocolaketools import db_names,db_params
+from crocolaketools import db_names, db_params
 from crocolaketools.config import config_paths as cfgp
 from crocolaketools.converter import units_conversion
 
 import logging
+
 logging.getLogger("distributed.shuffle._scheduler_plugin").setLevel(logging.ERROR)
 ##########################################################################
 
 
 class Converter:
-
     """class Converter: methods to generate parquet schemas for different
     databases and different versions
     """
@@ -61,8 +61,8 @@ class Converter:
         """
 
         if config is not None:
-            db = config['db']
-            db_type = config['db_type'].upper()
+            db = config["db"]
+            db_type = config["db_type"].upper()
 
             config_disk = cfgp.get_config_paths_db_dict(db + "_" + db_type)
 
@@ -70,10 +70,12 @@ class Converter:
             config_disk_keys = list(config_disk.keys())
 
             read_keys = [k for k in config_disk_keys if k not in config_user_keys]
-            if len(read_keys)>0:
-                for k in ["db","db_type"]:
+            if len(read_keys) > 0:
+                for k in ["db", "db_type"]:
                     if not config[k] == config_disk[k]:
-                        warnings.warn(f"User-specified and config file are not matching at key {k} (got {config[k]} and {config_disk[k]}), the user-specified value {config[k]} is used")
+                        warnings.warn(
+                            f"User-specified and config file are not matching at key {k} (got {config[k]} and {config_disk[k]}), the user-specified value {config[k]} is used"
+                        )
             for k in read_keys:
                 config[k] = config_disk[k]
 
@@ -82,7 +84,9 @@ class Converter:
 
             input_path = cfgp.get_config_paths_field(db + "_" + db_type, "input_path")
             outdir_pq = cfgp.get_config_paths_field(db + "_" + db_type, "outdir_pq")
-            outdir_schema = cfgp.get_config_paths_field(db + "_" + db_type, "outdir_schema")
+            outdir_schema = cfgp.get_config_paths_field(
+                db + "_" + db_type, "outdir_schema"
+            )
 
             fname_pq = config["fname_pq"]
             add_derived_vars = config["add_derived_vars"]
@@ -95,23 +99,25 @@ class Converter:
         else:
             raise ValueError("No config argument provided.")
 
-        if isinstance(db,str):
+        if isinstance(db, str):
             if db in db_names.databases:
                 self.db = db
                 print("Setting up converter for " + self.db + " database.")
             else:
-                raise ValueError("Database db must be one of " + str(db_names.databases))
+                raise ValueError(
+                    "Database db must be one of " + str(db_names.databases)
+                )
         elif db is not None:
             raise ValueError("Database db not a string.")
         else:
             print("No database provided, only the reference schema is generated.")
 
-        if isinstance(db_type,str):
-            if db_type in ["PHY","BGC"]:
+        if isinstance(db_type, str):
+            if db_type in ["PHY", "BGC"]:
                 self.db_type = db_type
                 print("Using " + self.db_type + " parameters.")
             else:
-                raise ValueError("Database db must be one of " + str(["PHY","BGC"]))
+                raise ValueError("Database db must be one of " + str(["PHY", "BGC"]))
         elif db is not None:
             raise ValueError("Database type db_type not a string.")
 
@@ -119,7 +125,9 @@ class Converter:
             raise ValueError("No input file path provided.")
         input_path = Path(input_path)
         if not any(input_path.iterdir()):
-            raise ValueError(f"Input folder {input_path} is empty. If you are using datasets.yaml, is the relative path correct?")
+            raise ValueError(
+                f"Input folder {input_path} is empty. If you are using datasets.yaml, is the relative path correct?"
+            )
         self.input_path = input_path
         print("Original files read from " + str(self.input_path))
 
@@ -136,14 +144,14 @@ class Converter:
         print("Parquet database will be stored at " + str(self.outdir_pq))
 
         if fname_pq is None:
-            self.fname_pq = self.db+"_"+self.db_type+".parquet"
+            self.fname_pq = self.db + "_" + self.db_type + ".parquet"
         else:
-            if fname_pq[-8:] == ".parquet": # removing parquet extension if present
+            if fname_pq[-8:] == ".parquet":  # removing parquet extension if present
                 self.fname_pq = fname_pq[:-8]
             else:
                 self.fname_pq = fname_pq
             if self.db_type not in self.fname_pq:
-                self.fname_pq = self.fname_pq+"_"+self.db_type
+                self.fname_pq = self.fname_pq + "_" + self.db_type
         print("Parquet database will be called " + self.fname_pq)
 
         self.generate_reference_schema()
@@ -177,8 +185,8 @@ class Converter:
     # Methods                                                            #
     # ------------------------------------------------------------------ #
 
-#------------------------------------------------------------------------------#
-## Generate maps
+    # ------------------------------------------------------------------------------#
+    ## Generate maps
     def generate_dtypes_maps(self):
         """Generate dictionaries containing maps to convert names of pyarrow
         dtypes between pandas and pyarrow backends"""
@@ -207,9 +215,8 @@ class Converter:
         self.pd2pa_dtype_map["double[pyarrow]"] = pa.float64()
         self.pd2pa_dtype_map[pd.StringDtype("pyarrow")] = pa.string()
 
-
-#------------------------------------------------------------------------------#
-## Convert file
+    # ------------------------------------------------------------------------------#
+    ## Convert file
     def convert(self, filenames=None, filepath=None):
         """Convert filename to parquet. This executes all the steps needed from
         reading to converting to storing, and might not work for non-simple
@@ -219,26 +226,29 @@ class Converter:
         if filenames is None:
             if filepath is None:
                 guess_path = self.input_path
-                warnings.warn("Filename(s) not provided, guessing from input path: " + str(guess_path))
+                warnings.warn(
+                    "Filename(s) not provided, guessing from input path: "
+                    + str(guess_path)
+                )
             else:
                 guess_path = filepath
-                warnings.warn("Filename(s) not provided, guessing from provided file path: " + str(guess_path))
+                warnings.warn(
+                    "Filename(s) not provided, guessing from provided file path: "
+                    + str(guess_path)
+                )
             filenames = [p.name for p in Path(guess_path).iterdir()]
         print("List of files to convert: ", filenames)
 
         # adapt for single filename input
-        if isinstance(filenames,str):
+        if isinstance(filenames, str):
             filenames = [filenames]
 
         lock = Lock()
         # if len(filenames) > 1:
         #     print("reading reference files")
-        ddf = self.read_to_ddf(
-            flist=filenames,
-            lock=lock
-        )
+        ddf = self.read_to_ddf(flist=filenames, lock=lock)
 
-        if not isinstance(ddf,dd.DataFrame):
+        if not isinstance(ddf, dd.DataFrame):
             raise TypeError("ddf must be a dask dataframe, not: ", type(df))
 
         if self.add_derived_vars:
@@ -264,9 +274,9 @@ class Converter:
 
         return
 
-#------------------------------------------------------------------------------#
-## Re-order columns
-    def reorder_columns(self,ddf):
+    # ------------------------------------------------------------------------------#
+    ## Re-order columns
+    def reorder_columns(self, ddf):
         """Re-order columns to have DB_NAME, JULD, LATITUDE, LONGITUDE,
         PLATFORM_NUMBER, CYCLE_NUMBER first
 
@@ -284,7 +294,7 @@ class Converter:
             "LATITUDE",
             "LONGITUDE",
             "PLATFORM_NUMBER",
-            "CYCLE_NUMBER"
+            "CYCLE_NUMBER",
         ]
         for col in first_cols:
             cols.remove(col)
@@ -293,16 +303,15 @@ class Converter:
 
         return ddf
 
-#------------------------------------------------------------------------------#
-## Read file to convert into a pandas dataframe
+    # ------------------------------------------------------------------------------#
+    ## Read file to convert into a pandas dataframe
     def read_to_df(self, filename=None, lock=None):
-
         """currently implemented on db by db basis"""
         return NotImplementedError
 
-#------------------------------------------------------------------------------#
-## Store file to parquet version
-    def guess_schema(self,ddf):
+    # ------------------------------------------------------------------------------#
+    ## Store file to parquet version
+    def guess_schema(self, ddf):
         """Guess schema from dask dataframe. It seems that dataframes build from
         delayed objects do not trigger computations the same ways as those build
         from from_map, and they do not know the schema that is generated during
@@ -320,17 +329,15 @@ class Converter:
         ddf_dtypes = ddf.dtypes
         ddf_schema = []
         for key in ddf_dtypes.keys():
-            f = pa.field(
-                key, self.pd2pa_dtype_map[ddf_dtypes[key]]
-            )
+            f = pa.field(key, self.pd2pa_dtype_map[ddf_dtypes[key]])
             ddf_schema.append(f)
         ddf_schema = pa.schema(ddf_schema)
 
         return ddf_schema
 
-#------------------------------------------------------------------------------#
-## Store file to parquet version
-    def to_parquet(self,df):
+    # ------------------------------------------------------------------------------#
+    ## Store file to parquet version
+    def to_parquet(self, df):
 
         if self.call_guess_schema:
             schema_pq = self.guess_schema(df)
@@ -341,7 +348,14 @@ class Converter:
 
         print(f"{self.fname_pq}.parquet")
 
-        print("Saving " + self.db + ", " + self.db_type + " version, to " + str(self.outdir_pq))
+        print(
+            "Saving "
+            + self.db
+            + ", "
+            + self.db_type
+            + " version, to "
+            + str(self.outdir_pq)
+        )
 
         self.outdir_pq.mkdir(parents=True, exist_ok=True)
 
@@ -349,9 +363,13 @@ class Converter:
         overwrite = True
         if any(self.outdir_pq.iterdir()):
             if self.overwrite:
-                print("Folder exists and contains files. All content is being removed before and new files created.")
+                print(
+                    "Folder exists and contains files. All content is being removed before and new files created."
+                )
             else:
-                raise ValueError("Folder exists and contains files. Overwrite is set to False, but no append is possible. Please remove the folder or set overwrite to True.")
+                raise ValueError(
+                    "Folder exists and contains files. Overwrite is set to False, but no append is possible. Please remove the folder or set overwrite to True."
+                )
 
         df.to_parquet(
             self.outdir_pq,
@@ -359,13 +377,13 @@ class Converter:
             name_function=name_function,
             append=append,
             overwrite=overwrite,
-            write_metadata_file = True,
+            write_metadata_file=True,
             write_index=False,
-            schema=schema_pq
+            schema=schema_pq,
         )
 
-#------------------------------------------------------------------------------#
-## Generating schema
+    # ------------------------------------------------------------------------------#
+    ## Generating schema
     def generate_reference_schema(self, vars_schema=None):
 
         if vars_schema is None or vars_schema == "QC":
@@ -378,36 +396,38 @@ class Converter:
         self.fields = []
         for p in param:
 
-            if p in ["N_PROF","N_LEVELS","CYCLE_NUMBER"]:
-                f = pa.field( p, pa.int32() )
+            if p in ["N_PROF", "N_LEVELS", "CYCLE_NUMBER"]:
+                f = pa.field(p, pa.int32())
 
             elif "_QC" in p:
-                f = pa.field( p, pa.uint8() )
+                f = pa.field(p, pa.uint8())
 
-            elif p in ["LATITUDE","LONGITUDE"]:
-                f = pa.field( p, pa.float64() )
+            elif p in ["LATITUDE", "LONGITUDE"]:
+                f = pa.field(p, pa.float64())
 
-            elif p in ['JULD','DATE_UPDATE']:
-                f = pa.field( p, pa.from_numpy_dtype(np.dtype("datetime64[ns]") ) )
+            elif p in ["JULD", "DATE_UPDATE"]:
+                f = pa.field(p, pa.from_numpy_dtype(np.dtype("datetime64[ns]")))
 
-            elif "DATA_MODE" in p or p=="DB_NAME":
-                f = pa.field( p, pa.string() )  #this should become a dictionary
-                                                #at some point
+            elif "DATA_MODE" in p or p == "DB_NAME":
+                f = pa.field(p, pa.string())  # this should become a dictionary
+                # at some point
 
-            elif p=="PLATFORM_NUMBER":
-                f = pa.field( p, pa.string() )
+            elif p == "PLATFORM_NUMBER":
+                f = pa.field(p, pa.string())
 
             else:
-                f = pa.field( p, pa.float32() )
+                f = pa.field(p, pa.float32())
 
             self.fields.append(f)
 
-        self.reference_schema = pa.schema( self.fields )
-        self.reference_schema_name = "CROCOLAKE_"+ self.db_type  + vars_schema + "_schema.metadata"
+        self.reference_schema = pa.schema(self.fields)
+        self.reference_schema_name = (
+            "CROCOLAKE_" + self.db_type + vars_schema + "_schema.metadata"
+        )
 
-#------------------------------------------------------------------------------#
-## Generating schema
-    def generate_schema(self,param_names):
+    # ------------------------------------------------------------------------------#
+    ## Generating schema
+    def generate_schema(self, param_names):
         """Generate consistent pyarrow and pandas schema. The pandas schema is
         used to standardize the dataframes, while the pyarrow schema is used to
         store the parquet files. If your data is already in pyarrow format, you
@@ -430,7 +450,9 @@ class Converter:
         todrop = [item for item in self.schema_pq.names if item not in param_names]
 
         if len(todrop) == len(self.schema_pq.names):
-            raise Exception("All fields removed from schema. Are you sure you renamed the dataframe's columns to CROCOLAKE's standard names?")
+            raise Exception(
+                "All fields removed from schema. Are you sure you renamed the dataframe's columns to CROCOLAKE's standard names?"
+            )
 
         for p in todrop:
             idx = self.schema_pq.get_field_index(p)
@@ -439,7 +461,10 @@ class Converter:
                 idcs = self.schema_pq.get_all_field_indices(p)
                 if len(idcs) > 1:
                     raise ValueError(p + " found multiple times in schema.")
-                raise ValueError(p + " not found in schema; are you sure you renamed the dataframe's columns to CROCOLAKE's standard names?")
+                raise ValueError(
+                    p
+                    + " not found in schema; are you sure you renamed the dataframe's columns to CROCOLAKE's standard names?"
+                )
             else:
                 self.schema_pq = self.schema_pq.remove(idx)
 
@@ -447,10 +472,9 @@ class Converter:
 
         return
 
-#------------------------------------------------------------------------------#
-## Trim schema if db type is PHY
-    def trim_schema(self,df):
-
+    # ------------------------------------------------------------------------------#
+    ## Trim schema if db type is PHY
+    def trim_schema(self, df):
         """Remove BGC parameters and keep PHY only
 
         Argument:
@@ -486,9 +510,9 @@ class Converter:
 
         return df
 
-#------------------------------------------------------------------------------#
-## Convert parquet schema to pandas
-    def standardize_data(self,data):
+    # ------------------------------------------------------------------------------#
+    ## Convert parquet schema to pandas
+    def standardize_data(self, data):
         """Standardize pandas dataframe to schema consistent across databases
 
         Argument:
@@ -501,19 +525,23 @@ class Converter:
         print("Renaming columns")
         rename_map = db_params.params[self.db + "2CROCOLAKE"]
 
-        if isinstance(data,(pd.DataFrame,dd.DataFrame)):
+        if isinstance(data, (pd.DataFrame, dd.DataFrame)):
             data = data.rename(columns=rename_map)
             data_vars = data.columns.to_list()
-        elif isinstance(data,xr.Dataset):
+        elif isinstance(data, xr.Dataset):
             data = data.rename(rename_map)
             data_vars = data.data_vars.keys()
 
         # drop columns that are not of interest for CrocoLake
-        todrop = [c for c in data_vars if c not in db_params.params["CROCOLAKE_" + self.db_type + "_QC"]]
+        todrop = [
+            c
+            for c in data_vars
+            if c not in db_params.params["CROCOLAKE_" + self.db_type + "_QC"]
+        ]
 
-        if isinstance(data,(pd.DataFrame,dd.DataFrame)):
-            data = data.drop(columns=todrop) #inplace defaults to False
-        elif isinstance(data,xr.Dataset):
+        if isinstance(data, (pd.DataFrame, dd.DataFrame)):
+            data = data.drop(columns=todrop)  # inplace defaults to False
+        elif isinstance(data, xr.Dataset):
             data = data.drop_vars(todrop)
             data = data.to_dataframe()
             data = data.reset_index()
@@ -524,22 +552,29 @@ class Converter:
         # same original database do not have the same variables (e.g. some Spray
         # Gliders do not have doxy and others do)
         toadd = [
-            c for c in db_params.params["CROCOLAKE_" + self.db_type + "_QC"]
-            if (c not in data.columns
+            c
+            for c in db_params.params["CROCOLAKE_" + self.db_type + "_QC"]
+            if (
+                c not in data.columns
                 and c in list(db_params.params[self.db + "2CROCOLAKE"].values())
-                and not any(item in c for item in ["QC", "ERROR", "DB_NAME"]))
+                and not any(item in c for item in ["QC", "ERROR", "DB_NAME"])
+            )
         ]
         for col in toadd:
             data[col] = pd.NA
 
         # add <NA> for missing error and QC columns
         for col in data.columns:
-            col_error = col+"_ERROR"
-            col_qc = col+"_QC"
-            if (col_error in db_params.params["CROCOLAKE_" + self.db_type + "_QC"]) and (col_error not in data.columns):
+            col_error = col + "_ERROR"
+            col_qc = col + "_QC"
+            if (
+                col_error in db_params.params["CROCOLAKE_" + self.db_type + "_QC"]
+            ) and (col_error not in data.columns):
                 data[col_error] = pd.NA
                 data[col_error] = data[col_error].astype("float32[pyarrow]")
-            if (col_qc in db_params.params["CROCOLAKE_" + self.db_type + "_QC"]) and (col_qc not in data.columns):
+            if (col_qc in db_params.params["CROCOLAKE_" + self.db_type + "_QC"]) and (
+                col_qc not in data.columns
+            ):
                 data[col_qc] = pd.NA
                 data[col_qc] = data[col_qc].astype("uint8[pyarrow]")
 
@@ -553,14 +588,16 @@ class Converter:
         self.generate_schema(data.columns.to_list())
 
         data = data.astype(self.schema_pd)
-        if isinstance(data,dd.DataFrame):
+        if isinstance(data, dd.DataFrame):
             data = data.persist()
 
         return data
 
-#------------------------------------------------------------------------------#
-## wrap LONGITUDE in -180,+180 range
-    def _wrap_longitude(self,df, shift_range=False, shift_value=None, ignore_range=False):
+    # ------------------------------------------------------------------------------#
+    ## wrap LONGITUDE in -180,+180 range
+    def _wrap_longitude(
+        self, df, shift_range=False, shift_value=None, ignore_range=False
+    ):
         """Enforce uniformity for longitude measurements to be in [-180,180) range
 
         Arguments:
@@ -571,14 +608,13 @@ class Converter:
               [-180, 180)
         """
 
-        if isinstance(df,pd.DataFrame):
+        if isinstance(df, pd.DataFrame):
             flag_pd = True
-        elif isinstance(df,dd.DataFrame):
+        elif isinstance(df, dd.DataFrame):
             flag_pd = False
         else:
             raise TypeError(
-                "df is not a pandas or dask dataframe, I cannot"
-                "wrap longitude values"
+                "df is not a pandas or dask dataframe, I cannot" "wrap longitude values"
             )
 
         if flag_pd:
@@ -591,11 +627,7 @@ class Converter:
 
         # if LONGITUDE is in [0,360) range, it is shifted to [-180,180) range if
         # flag is passed
-        if (
-                lon_min >= 0
-                and lon_max >= 180
-                and lon_max <= 360
-        ):
+        if lon_min >= 0 and lon_max >= 180 and lon_max <= 360:
             # it might be that this dataset uses LONGITUDE in [0,360) range
             # instead of [-180,180). The converter expects the latter range by
             # default, so the user should be warned
@@ -630,16 +662,13 @@ class Converter:
         if flag_pd:
             df = modulo_longitude(df)
         else:
-            df = df.map_partitions(
-                    modulo_longitude,
-                    meta=df
-            )
+            df = df.map_partitions(modulo_longitude, meta=df)
 
         return df
 
-#------------------------------------------------------------------------------#
-## Convert parquet schema to pandas
-    def __translate_pq_to_pd(self,schema_pq):
+    # ------------------------------------------------------------------------------#
+    ## Convert parquet schema to pandas
+    def __translate_pq_to_pd(self, schema_pq):
         """Convert parquet schema to pandas schema
 
         Generates:
@@ -652,14 +681,14 @@ class Converter:
                 pd_type = self.pa2pd_dtype_map[d]
             except KeyError:
                 pd_type = d.to_pandas_dtype()
-            pd_types.append( pd_type )
-        pd_dict = dict(zip(schema_pq.names,pd_types))
+            pd_types.append(pd_type)
+        pd_dict = dict(zip(schema_pq.names, pd_types))
 
         return pd_dict
 
-#------------------------------------------------------------------------------#
-## Compute derived variables
-    def compute_derived_variables(self,df):
+    # ------------------------------------------------------------------------------#
+    ## Compute derived variables
+    def compute_derived_variables(self, df):
         """Row-computed derived variables
 
         Arguments:
@@ -673,31 +702,37 @@ class Converter:
         df = df.copy()
 
         # absolute salinity
-        df['ABS_SAL_COMPUTED'] = gsw.conversions.SA_from_SP(
-            df['PSAL'], # PSU
-            df['PRES'], # dbar
-            df['LONGITUDE'], # degrees east
-            df['LATITUDE'] # degrees north
-        ).astype("float32[pyarrow]") # PSU
+        df["ABS_SAL_COMPUTED"] = gsw.conversions.SA_from_SP(
+            df["PSAL"],  # PSU
+            df["PRES"],  # dbar
+            df["LONGITUDE"],  # degrees east
+            df["LATITUDE"],  # degrees north
+        ).astype(
+            "float32[pyarrow]"
+        )  # PSU
 
         # conservative temperature
-        df['CONSERVATIVE_TEMP_COMPUTED'] = gsw.conversions.CT_from_t(
-            df['ABS_SAL_COMPUTED'], # PSU
-            df['TEMP'], # degrees Celsius
-            df['PRES']  # dbar
-        ).astype("float32[pyarrow]") # degrees Celsius
+        df["CONSERVATIVE_TEMP_COMPUTED"] = gsw.conversions.CT_from_t(
+            df["ABS_SAL_COMPUTED"],  # PSU
+            df["TEMP"],  # degrees Celsius
+            df["PRES"],  # dbar
+        ).astype(
+            "float32[pyarrow]"
+        )  # degrees Celsius
 
         # potential density anomaly with reference pressure of 1000 dbar
-        df['SIGMA1_COMPUTED'] = gsw.density.sigma1(
-            df['ABS_SAL_COMPUTED'], # PSU
-            df['CONSERVATIVE_TEMP_COMPUTED'] # degrees Celsius
-        ).astype("float32[pyarrow]") # kg/m^3
+        df["SIGMA1_COMPUTED"] = gsw.density.sigma1(
+            df["ABS_SAL_COMPUTED"],  # PSU
+            df["CONSERVATIVE_TEMP_COMPUTED"],  # degrees Celsius
+        ).astype(
+            "float32[pyarrow]"
+        )  # kg/m^3
 
         return df
 
-#------------------------------------------------------------------------------#
-## Add derived variables
-    def add_derived_variables(self,ddf):
+    # ------------------------------------------------------------------------------#
+    ## Add derived variables
+    def add_derived_variables(self, ddf):
         """Add absolute salinity, conservative temperature, and potential
         density anomaly to dataframe
 
@@ -715,33 +750,36 @@ class Converter:
         meta = {}
         meta = {col: ddf.dtypes[col] for col in ddf.columns}
 
-        for col in ["ABS_SAL_COMPUTED","CONSERVATIVE_TEMP_COMPUTED","SIGMA1_COMPUTED"]:
+        for col in [
+            "ABS_SAL_COMPUTED",
+            "CONSERVATIVE_TEMP_COMPUTED",
+            "SIGMA1_COMPUTED",
+        ]:
             if col not in ddf.columns:
                 meta[col] = "float32[pyarrow]"
 
-                if not hasattr(self, 'schema_pq'):
-                    warnings.warn("No schema found. You might encounter issues when storing to parquet.")
+                if not hasattr(self, "schema_pq"):
+                    warnings.warn(
+                        "No schema found. You might encounter issues when storing to parquet."
+                    )
                 else:
-                    self.schema_pq = self.schema_pq.append(
-                    pa.field(col, pa.float32() )
-                )
+                    self.schema_pq = self.schema_pq.append(pa.field(col, pa.float32()))
 
         # Update the pandas schema
-        if not hasattr(self, 'schema_pq'):
-            warnings.warn("No schema found. You might encounter issues when storing to parquet.")
+        if not hasattr(self, "schema_pq"):
+            warnings.warn(
+                "No schema found. You might encounter issues when storing to parquet."
+            )
         else:
             self.schema_pd = self.__translate_pq_to_pd(self.schema_pq)
 
-        ddf = ddf.map_partitions(
-            self.compute_derived_variables,
-            meta=meta
-        )
+        ddf = ddf.map_partitions(self.compute_derived_variables, meta=meta)
 
         return ddf
 
-#------------------------------------------------------------------------------#
-## Compute derived variables
-    def add_qc_flags(self,df,param_names,qc_value):
+    # ------------------------------------------------------------------------------#
+    ## Compute derived variables
+    def add_qc_flags(self, df, param_names, qc_value):
         """Add QC flags for param_names; flags are assigned to the whole column
 
         Arguments:
@@ -756,12 +794,12 @@ class Converter:
         """
 
         for param in param_names:
-            param_qc = param+"_QC"
+            param_qc = param + "_QC"
             if param_qc not in self.reference_schema.names:
                 raise ValueError(param_qc + " not found in reference schema.")
-            if isinstance(qc_value,list):
+            if isinstance(qc_value, list):
                 qc = qc_value[param_names.index(param)]
-            elif isinstance(qc_value,int):
+            elif isinstance(qc_value, int):
                 qc = qc_value
             else:
                 raise ValueError("QC value must be an integer or a list of integers.")
@@ -770,17 +808,15 @@ class Converter:
             df[param_qc] = df[param_qc].astype("uint8[pyarrow]")
 
             if param_qc not in self.schema_pq.names:
-                self.schema_pq = self.schema_pq.append(
-                    pa.field(param_qc, pa.uint8() )
-                )
+                self.schema_pq = self.schema_pq.append(pa.field(param_qc, pa.uint8()))
 
         self.schema_pd = self.__translate_pq_to_pd(self.schema_pq)
 
         return df
 
-#------------------------------------------------------------------------------#
-## Remove row if all measurements are NA
-    def remove_all_NAs(self,df,cols_to_check):
+    # ------------------------------------------------------------------------------#
+    ## Remove row if all measurements are NA
+    def remove_all_NAs(self, df, cols_to_check):
         """Remove rows with all NA values
 
         Arguments:
@@ -791,15 +827,15 @@ class Converter:
         df -- dataframe with rows removed
         """
 
-        condition_na = df[ cols_to_check ].isna().all(axis="columns")
+        condition_na = df[cols_to_check].isna().all(axis="columns")
         df = df.loc[~condition_na]
         df.reset_index(drop=True, inplace=True)
 
         return df
 
-#------------------------------------------------------------------------------#
-## Sort rows
-    def sort_rows(self,df):
+    # ------------------------------------------------------------------------------#
+    ## Sort rows
+    def sort_rows(self, df):
         """Sort dataframe's rows hierarchically by PLATFORM_NUMBER,
         CYCLE_NUMBER, and PRES. This should ensure that profiles are sorted
         correctly
@@ -815,19 +851,19 @@ class Converter:
         df = df.sort_values(
             by=["PLATFORM_NUMBER", "CYCLE_NUMBER", "PRES"],
             ascending=[True, True, True],
-            ignore_index=True
+            ignore_index=True,
         )
 
         return df
 
-#------------------------------------------------------------------------------#
-## Convert units
+    # ------------------------------------------------------------------------------#
+    ## Convert units
     def convert_units(self, ddf):
         """Apply unit conversions defined in self.cols_to_convert.
-        
+
         Arguments:
         ddf -- dask dataframe
-        
+
         Returns:
         ddf -- updated dask dataframe with converted units
         """
@@ -839,7 +875,9 @@ class Converter:
                 raise ValueError(f"No conversion defined for '{conversion_key}'")
             if col not in ddf.columns:
                 if col in self.reference_schema.names:
-                    raise ValueError(f"Expected column '{col}' not found in dataframe. This may indicate a typo or missing variable.")
+                    raise ValueError(
+                        f"Expected column '{col}' not found in dataframe. This may indicate a typo or missing variable."
+                    )
                 # column is not expected in the db_type, so skip conversion
                 continue
             convert_fn = units_conversion.conversion_map[conversion_key]
@@ -847,18 +885,19 @@ class Converter:
 
         return ddf
 
-#------------------------------------------------------------------------------#
-## Update columns
+    # ------------------------------------------------------------------------------#
+    ## Update columns
     def update_cols(self):
         """Update columns to keep the best values for each row, add database
         name, and remove extra columns"""
         raise NotImplementedError("Subclasses must implement this method")
 
-#------------------------------------------------------------------------------#
-## Keep best values for each row
+    # ------------------------------------------------------------------------------#
+    ## Keep best values for each row
     def keep_best_values(self):
         """Keep the best observation available for each row"""
         raise NotImplementedError("Subclasses must implement this method")
+
 
 ##########################################################################
 if __name__ == "__main__":

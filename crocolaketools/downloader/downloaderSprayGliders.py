@@ -18,6 +18,7 @@ from pathlib import Path
 import requests
 
 from crocolaketools.downloader.downloader import Downloader
+
 ##########################################################################
 
 # ERDDAP files/ service; dataset listings are at <id>/.csv
@@ -32,25 +33,25 @@ SPRAY_DATASETS_URL = (
 # ERDDAP dataset ID -> local filename (fixed; ConverterSprayGliders uses it).
 # The remote filename is read from the listing.
 SPRAY_FILES = {
-    "binnedCalypso":     "Calypso.nc",
-    "binnedCORC":        "CORC.nc",
-    "binnedCUGNalong":   "CUGN_along.nc",
-    "binnedCUGN56":      "CUGN_line_56.nc",
-    "binnedCUGN66":      "CUGN_line_66.nc",
-    "binnedCUGN80":      "CUGN_line_80.nc",
-    "binnedCUGN90":      "CUGN_line_90.nc",
-    "binnedCUGN93":      "CUGN_line_93.nc",
-    "binnedFLEAT":       "FLEAT.nc",
-    "binnedGoM":         "GoM.nc",
-    "binnedGS":          "GulfStream.nc",
-    "binnedHawaii":      "Hawaii.nc",
-    "binnedMabSwot":     "mab_swot.nc",
-    "binnedNASCar":      "NASCar.nc",
+    "binnedCalypso": "Calypso.nc",
+    "binnedCORC": "CORC.nc",
+    "binnedCUGNalong": "CUGN_along.nc",
+    "binnedCUGN56": "CUGN_line_56.nc",
+    "binnedCUGN66": "CUGN_line_66.nc",
+    "binnedCUGN80": "CUGN_line_80.nc",
+    "binnedCUGN90": "CUGN_line_90.nc",
+    "binnedCUGN93": "CUGN_line_93.nc",
+    "binnedFLEAT": "FLEAT.nc",
+    "binnedGoM": "GoM.nc",
+    "binnedGS": "GulfStream.nc",
+    "binnedHawaii": "Hawaii.nc",
+    "binnedMabSwot": "mab_swot.nc",
+    "binnedNASCar": "NASCar.nc",
     "binnedNLIWI_IWISE": "NLIWI_IWISE.nc",
-    "binnedOKMC":        "OKMC.nc",
-    "binnedPEACH":       "PEACH.nc",
-    "binnedRoger":       "ROGER.nc",
-    "binnedSolomon":     "Solomon.nc",
+    "binnedOKMC": "OKMC.nc",
+    "binnedPEACH": "PEACH.nc",
+    "binnedRoger": "ROGER.nc",
+    "binnedSolomon": "Solomon.nc",
 }
 
 _HEADERS = {"User-Agent": "Mozilla/5.0"}
@@ -91,8 +92,8 @@ class DownloaderSprayGliders(Downloader):
         """
         if config is None:
             config = {
-                'db': 'SprayGliders',
-                'db_type': 'PHY',
+                "db": "SprayGliders",
+                "db_type": "PHY",
             }
 
         super().__init__(config)
@@ -140,7 +141,7 @@ class DownloaderSprayGliders(Downloader):
                 continue
 
             local_size = local_path.stat().st_size
-            if local_size != entry['size']:
+            if local_size != entry["size"]:
                 # mtime not set: the next run re-downloads it
                 self._fail(
                     dataset_id,
@@ -148,7 +149,7 @@ class DownloaderSprayGliders(Downloader):
                 )
                 continue
 
-            mtime_ns = entry['mtime_ms'] * 1_000_000
+            mtime_ns = entry["mtime_ms"] * 1_000_000
             os.utime(local_path, ns=(mtime_ns, mtime_ns))
             print(f"Saved to {local_path}")
             up_to_date.append(local_path)
@@ -185,11 +186,13 @@ class DownloaderSprayGliders(Downloader):
             if name.endswith("/"):
                 entries.append({"name": name, "mtime_ms": None, "size": None})
                 continue
-            entries.append({
-                "name": name,
-                "mtime_ms": int(row["Last modified"]),
-                "size": int(row["Size"]),
-            })
+            entries.append(
+                {
+                    "name": name,
+                    "mtime_ms": int(row["Last modified"]),
+                    "size": int(row["Size"]),
+                }
+            )
         return entries
 
     def list_binned_datasets(self) -> list:
@@ -223,7 +226,8 @@ class DownloaderSprayGliders(Downloader):
         """Return the listing entry of the single .nc file; raise
         RuntimeError on zero or several."""
         entries = [
-            e for e in self.list_remote_files(dataset_id)
+            e
+            for e in self.list_remote_files(dataset_id)
             if not e["name"].endswith("/") and e["name"].endswith(".nc")
         ]
         if len(entries) != 1:
@@ -246,6 +250,7 @@ class DownloaderSprayGliders(Downloader):
     def _fail(self, dataset_id: str, reason: str) -> None:
         print(f"Error: {dataset_id}: {reason}")
         self.failed[dataset_id] = reason
+
 
 ##########################################################################
 

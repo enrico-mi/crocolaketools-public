@@ -19,10 +19,11 @@ import pyarrow.parquet as pq
 import xarray as xr
 from crocolaketools import db_params
 from crocolaketools.converter.converter import Converter
+
 ##########################################################################
 
-class ConverterGLODAP(Converter):
 
+class ConverterGLODAP(Converter):
     """class ConverterGLODAP: methods to generate parquet schemas for
     GLODAP database
 
@@ -34,12 +35,12 @@ class ConverterGLODAP(Converter):
 
     def __init__(self, config=None, db_type=None):
 
-        if config is not None and not config['db'] == "GLODAP":
+        if config is not None and not config["db"] == "GLODAP":
             raise ValueError("Database must be GLODAP.")
-        elif ((config is None) and (db_type is not None)):
+        elif (config is None) and (db_type is not None):
             config = {
-                'db': 'GLODAP',
-                'db_type': db_type.upper(),
+                "db": "GLODAP",
+                "db_type": db_type.upper(),
             }
 
         Converter.__init__(self, config)
@@ -48,23 +49,27 @@ class ConverterGLODAP(Converter):
     # Methods                                                            #
     # ------------------------------------------------------------------ #
 
-#------------------------------------------------------------------------------#
-## Read database into dask dataframe
+    # ------------------------------------------------------------------------------#
+    ## Read database into dask dataframe
     def read_to_ddf(self, flist=None, lock=None):
 
         if len(flist) > 1:
-            raise ValueError("GLODAP database must be read from a single file. Please check your input.")
+            raise ValueError(
+                "GLODAP database must be read from a single file. Please check your input."
+            )
 
         df = self.read_to_df(flist[0], lock)
-        if isinstance(df,pd.DataFrame):
+        if isinstance(df, pd.DataFrame):
             return dd.from_pandas(df)
-        elif isinstance(df,dd.DataFrame):
+        elif isinstance(df, dd.DataFrame):
             return df
         else:
-            raise TypeError("read_to_df must return a pandas or dask dataframe, not: ", type(df))
+            raise TypeError(
+                "read_to_df must return a pandas or dask dataframe, not: ", type(df)
+            )
 
-#------------------------------------------------------------------------------#
-## Read file to convert into a pandas dataframe
+    # ------------------------------------------------------------------------------#
+    ## Read file to convert into a pandas dataframe
     def read_to_df(self, filename=None, lock=None):
         """Read file into a pandas dataframe
 
@@ -90,8 +95,8 @@ class ConverterGLODAP(Converter):
             delimiter=",",
             header=0,
             low_memory=False,
-            dtype_backend='pyarrow',
-            dtype={'ph_scale': 'string[pyarrow]'},
+            dtype_backend="pyarrow",
+            dtype={"ph_scale": "string[pyarrow]"},
         )
 
         legacy_columns = {
@@ -104,9 +109,9 @@ class ConverterGLODAP(Converter):
 
         return self.standardize_data(ddf)
 
-#------------------------------------------------------------------------------#
-## Convert parquet schema to pandas
-    def standardize_data(self,ddf):
+    # ------------------------------------------------------------------------------#
+    ## Convert parquet schema to pandas
+    def standardize_data(self, ddf):
         """Standardize dask dataframe to schema consistent across databases
 
         Argument:
@@ -119,7 +124,7 @@ class ConverterGLODAP(Converter):
         # convert GLODAP multiple time columns to one datetime
         print("Converting GLODAP multiple time columns to one datetime")
         datetime_cols = ["year", "month", "day", "hour", "minute"]
-        ddf["JULD"] = dd.to_datetime(ddf[ datetime_cols ])
+        ddf["JULD"] = dd.to_datetime(ddf[datetime_cols])
         ddf = ddf.drop(columns=datetime_cols)
         ddf = ddf.persist()
 
@@ -127,9 +132,7 @@ class ConverterGLODAP(Converter):
         params_to_check = []
         for param in db_params.params["GLODAP2CROCOLAKE"].keys():
             if param.endswith("f") and param in ddf.columns:
-                ddf = ddf.map_partitions(
-                    self.keep_best_values, param
-                )
+                ddf = ddf.map_partitions(self.keep_best_values, param)
                 params_to_check.append(param[:-1])
         ddf = ddf.persist()
 
@@ -141,16 +144,11 @@ class ConverterGLODAP(Converter):
         ddf = ddf.persist()
 
         # remove rows without a valid pressure reading
-        ddf = ddf.map_partitions(
-            super().remove_all_NAs, ["pressure"]
-        )
+        ddf = ddf.map_partitions(super().remove_all_NAs, ["pressure"])
 
         # remove rows containing all NAs
-        ddf = ddf.map_partitions(
-            super().remove_all_NAs, params_to_check
-        )
+        ddf = ddf.map_partitions(super().remove_all_NAs, params_to_check)
         ddf = ddf.persist()
-
 
         ### Adding profile number
         # GLODAP has no profile number, so we create a temporary one. For each
@@ -159,14 +157,14 @@ class ConverterGLODAP(Converter):
         # number
         ddf = self.add_profile_id(ddf)
 
-        ddf['date_update'] = np.datetime64('2026-07-28T04:55:00.000000000')
+        ddf["date_update"] = np.datetime64("2026-07-28T04:55:00.000000000")
 
         # return standardized dataframe
         return super().standardize_data(ddf)
 
-#------------------------------------------------------------------------------#
-## Keep best values for each row
-    def add_profile_id(self,ddf):
+    # ------------------------------------------------------------------------------#
+    ## Keep best values for each row
+    def add_profile_id(self, ddf):
         """"""
 
         # sorting values to order closer to that of operations later
@@ -179,8 +177,10 @@ class ConverterGLODAP(Converter):
         def compute_hash(df, cols, hash_col="hash"):
             # gives unique hash for each sequence of values of columns cols
             df = df.copy()
-            concat = df[cols].astype(str).agg('-'.join, axis=1)
-            df[hash_col] = pd.util.hash_pandas_object(concat, index=False).astype('int64')
+            concat = df[cols].astype(str).agg("-".join, axis=1)
+            df[hash_col] = pd.util.hash_pandas_object(concat, index=False).astype(
+                "int64"
+            )
             return df
 
         # add hash_0 to perform sorts and groupbys and merges on one unique
@@ -199,7 +199,7 @@ class ConverterGLODAP(Converter):
         # get combinations of "metadata" that unambiguosly describe all profiles
         # (casts)
         unique_by = ["expocode", "cruise", "station", "region", "cast", hash_col]
-        unique_casts = ddf[ unique_by ].drop_duplicates()
+        unique_casts = ddf[unique_by].drop_duplicates()
 
         # generate hash_1 for each of set of "metadata" that contains 1 or more casts:
         # in GLODAP, cast number resets when any in
@@ -245,12 +245,14 @@ class ConverterGLODAP(Converter):
         print(unique_hash1.index.name)
         unique_hash1 = unique_hash1.persist()
 
-        max_cumul_count = unique_casts.groupby('hash_1')['cumul_count'].max()
+        max_cumul_count = unique_casts.groupby("hash_1")["cumul_count"].max()
         max_cumul_count = max_cumul_count.to_frame().persist()  # convert series to df
         print("max_cumul_count index name:")
         print(max_cumul_count.index.name)
 
-        unique_hash1 = unique_hash1.merge(max_cumul_count, left_index=True, right_index=True, how='left')
+        unique_hash1 = unique_hash1.merge(
+            max_cumul_count, left_index=True, right_index=True, how="left"
+        )
         unique_hash1 = unique_hash1.persist()
         if unique_hash1["cumul_count"].isnull().any().compute():
             raise ValueError("Warning: cumul_count in unique_hash1 has NaNs")
@@ -260,7 +262,9 @@ class ConverterGLODAP(Converter):
             unique_hash1[unique_hash1["expocode"] == expocode]
             for expocode in unique_expocodes
         ]
-        unique_hash1_expocode_partitions = [p.repartition(npartitions=1) for p in unique_hash1_expocode_partitions]
+        unique_hash1_expocode_partitions = [
+            p.repartition(npartitions=1) for p in unique_hash1_expocode_partitions
+        ]
         unique_hash1_repartitioned = dd.concat(unique_hash1_expocode_partitions)
         # required, not an optimization: shifting() below is row-order dependent
         unique_hash1_repartitioned = unique_hash1_repartitioned.persist()
@@ -275,19 +279,28 @@ class ConverterGLODAP(Converter):
         meta = unique_hash1_repartitioned._meta.copy()
         meta["sum_mcc"] = pd.Series(dtype="int64")
         pl = unique_hash1_repartitioned.map_partitions(len).compute()
-        if (pl==0).any():
-            empty_partitions = pl[pl==0].index.tolist()
-            raise ValueError(f"Warning: partition lengths before shifting contain 0s; empty partitions found at: {empty_partitions}")
-        unique_hash1_repartitioned = unique_hash1_repartitioned.map_partitions( shifting, meta = meta )
-        unique_hash1_repartitioned["hash_1_col"] = unique_hash1_repartitioned["hash_1_col"].astype("int64")
+        if (pl == 0).any():
+            empty_partitions = pl[pl == 0].index.tolist()
+            raise ValueError(
+                f"Warning: partition lengths before shifting contain 0s; empty partitions found at: {empty_partitions}"
+            )
+        unique_hash1_repartitioned = unique_hash1_repartitioned.map_partitions(
+            shifting, meta=meta
+        )
+        unique_hash1_repartitioned["hash_1_col"] = unique_hash1_repartitioned[
+            "hash_1_col"
+        ].astype("int64")
         unique_hash1_repartitioned = unique_hash1_repartitioned.persist()
 
-        unique_casts = unique_casts[
-            ["expocode", "hash_0", "hash_1_col", "cumul_count"]
-        ]
+        unique_casts = unique_casts[["expocode", "hash_0", "hash_1_col", "cumul_count"]]
         unique_casts["hash_1_col"] = unique_casts["hash_1_col"].astype("int64")
 
-        merged = unique_casts.merge(unique_hash1_repartitioned[ ["hash_1_col","sum_mcc"] ], left_index=True, right_index=True, how="left")
+        merged = unique_casts.merge(
+            unique_hash1_repartitioned[["hash_1_col", "sum_mcc"]],
+            left_index=True,
+            right_index=True,
+            how="left",
+        )
         merged["profile_nb"] = merged["cumul_count"] + merged["sum_mcc"]
         merged["profile_nb"] = merged["profile_nb"].astype("int64")
         merged = merged.persist()
@@ -296,14 +309,16 @@ class ConverterGLODAP(Converter):
         merged["hash_0"] = merged["hash_0"].astype("int64")
         ddf = ddf.set_index("hash_0", sorted=False, drop=True)
         merged = merged.set_index("hash_0", sorted=False, drop=True)
-        merged_final = ddf.merge(merged[ ["profile_nb"] ], left_index=True, right_index=True, how="left")#, on="hash_0", how="left")
-        merged_final = merged_final.reset_index().drop(labels=["hash_0"],axis=1)
+        merged_final = ddf.merge(
+            merged[["profile_nb"]], left_index=True, right_index=True, how="left"
+        )  # , on="hash_0", how="left")
+        merged_final = merged_final.reset_index().drop(labels=["hash_0"], axis=1)
 
         return merged_final.persist()
 
-#------------------------------------------------------------------------------#
-## Keep best values for each row
-    def keep_best_values(self,df,param):
+    # ------------------------------------------------------------------------------#
+    ## Keep best values for each row
+    def keep_best_values(self, df, param):
         """Keep the best observation available for each row
 
         Arguments:
@@ -327,9 +342,9 @@ class ConverterGLODAP(Converter):
 
         return df
 
-#------------------------------------------------------------------------------#
-## Replace sentinel fill values for temperature and pressure
-    def keep_best_pres_temp(self,df):
+    # ------------------------------------------------------------------------------#
+    ## Replace sentinel fill values for temperature and pressure
+    def keep_best_pres_temp(self, df):
         """Replace GLODAP's -9999.0 sentinel fill value with NA for
         temperature and pressure, which (unlike other parameters) have no
         dedicated QC flag column of their own.
@@ -348,6 +363,7 @@ class ConverterGLODAP(Converter):
         df[params] = df[params].replace(-9999.0, pd.NA)
 
         return df
+
 
 ##########################################################################
 if __name__ == "__main__":

@@ -13,12 +13,14 @@ from pathlib import Path
 import yaml
 
 from crocolaketools.config import config_paths as cfgp
+
 ##########################################################################
 
 #: Key that says whether a dataset is linked into CrocoLake. Required, so
 #: whoever adds a dataset decides; e.g. ARGO-GDAC sets it to false, since its
 #: raw parquet would duplicate the ARGO (QC) dataset made from it.
 IN_CROCOLAKE = "in_crocolake"
+
 
 def linked_datasets(db_type: str) -> dict[str, tuple[str, Path]]:
     """Return {dataset key: (link name, outdir_pq)} for one db_type.
@@ -37,17 +39,22 @@ def linked_datasets(db_type: str) -> dict[str, tuple[str, Path]]:
         include = fields.get(IN_CROCOLAKE)
         if fields.get("db") == "CROCOLAKE":
             if include:
-                raise ValueError(f"{key}.{IN_CROCOLAKE} is true in {config_file}; "
-                                 f"CrocoLake cannot be linked into itself.")
+                raise ValueError(
+                    f"{key}.{IN_CROCOLAKE} is true in {config_file}; "
+                    f"CrocoLake cannot be linked into itself."
+                )
             continue
         if not isinstance(include, bool):
-            raise ValueError(f"{key}.{IN_CROCOLAKE} must be true or false in "
-                             f"{config_file}, got {include!r}.")
+            raise ValueError(
+                f"{key}.{IN_CROCOLAKE} must be true or false in "
+                f"{config_file}, got {include!r}."
+            )
         if fields.get("db_type") != db_type or not include:
             continue
         outdir = cfgp.resolve_config_path(fields["outdir_pq"])
         links[key] = (fields.get("db_codename") or outdir.name, outdir)
     return links
+
 
 def generate_crocolake_symlinks(db_type: str) -> Path:
     """Replace the symlinks in CROCOLAKE_<db_type>.ln_path; return ln_path.
@@ -71,9 +78,11 @@ def generate_crocolake_symlinks(db_type: str) -> Path:
 
     for link_name, outdir in links.values():
         if not outdir.is_dir():
-            print(f"Destination directory {outdir} does not exist. Skipping symlink "
-                  f"creation. This usually happens if you have not generated this "
-                  f"parquet dataset first.")
+            print(
+                f"Destination directory {outdir} does not exist. Skipping symlink "
+                f"creation. This usually happens if you have not generated this "
+                f"parquet dataset first."
+            )
             continue
         print(f"Creating symlink for {link_name} in {ln_path} (points to: {outdir})")
         # trailing slash kept from the shell script this replaced

@@ -83,6 +83,7 @@ def _schema_summary(schema) -> dict:
 # 1. Converter output -> final CrocoLake schema
 # ============================================================================
 
+
 @pytest.mark.parametrize(
     "golden_target,dask_client",
     [(target, target.cluster_key) for target in GOLDEN_REGISTRY],
@@ -105,7 +106,9 @@ def test_golden(golden_target, dask_client, tmp_path, request):
         # chunked into tmp_path first (see golden_registry.GoldenTarget
         # docstring).
         input_files = [f.name for f in converter.input_path.glob("*.nc")]
-        converter.prepare_data(flist=input_files, lock=Lock(), chunk_profile=golden_target.chunk_profile)
+        converter.prepare_data(
+            flist=input_files, lock=Lock(), chunk_profile=golden_target.chunk_profile
+        )
         chunk_files = sorted(f.name for f in converter.tmp_path.glob("*.nc"))
         converter.convert(filenames=chunk_files)
     else:
@@ -130,8 +133,12 @@ def test_golden(golden_target, dask_client, tmp_path, request):
             shutil.rmtree(expected_dir)
         expected_dir.mkdir(parents=True, exist_ok=True)
         shutil.copytree(converter.outdir_pq, expected_dir, dirs_exist_ok=True)
-        summary_path.write_text(json.dumps(_summarize(actual), indent=2, sort_keys=True) + "\n")
-        pytest.skip(f"golden regenerated for {golden_target.name} : review the diff and commit")
+        summary_path.write_text(
+            json.dumps(_summarize(actual), indent=2, sort_keys=True) + "\n"
+        )
+        pytest.skip(
+            f"golden regenerated for {golden_target.name} : review the diff and commit"
+        )
 
     assert expected_dir.exists(), (
         f"No golden files for {golden_target.name} at {expected_dir}. "
@@ -178,10 +185,13 @@ def test_golden(golden_target, dask_client, tmp_path, request):
 # 2. Argo PHY/BGC parquet schemas
 # ============================================================================
 
+
 @pytest.mark.parametrize("db_type", ["PHY", "BGC"])
 def test_golden_schema(db_type, tmp_path, request):
     generateSchema(outdir=str(tmp_path) + "/", db=db_type)
-    fresh_columns = _schema_columns(pq.read_schema(tmp_path / f"Argo{db_type}_schema.metadata"))
+    fresh_columns = _schema_columns(
+        pq.read_schema(tmp_path / f"Argo{db_type}_schema.metadata")
+    )
 
     target_dir = GOLDEN_DIR / f"Argo{db_type}_schema"
     expected_path = target_dir / "expected.metadata"
@@ -190,8 +200,17 @@ def test_golden_schema(db_type, tmp_path, request):
     if request.config.getoption("--update-golden"):
         target_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy(tmp_path / f"Argo{db_type}_schema.metadata", expected_path)
-        summary_path.write_text(json.dumps(_schema_summary(pq.read_schema(expected_path)), indent=2, sort_keys=False) + "\n")
-        pytest.skip(f"golden regenerated for Argo{db_type}_schema -- review the diff and commit")
+        summary_path.write_text(
+            json.dumps(
+                _schema_summary(pq.read_schema(expected_path)),
+                indent=2,
+                sort_keys=False,
+            )
+            + "\n"
+        )
+        pytest.skip(
+            f"golden regenerated for Argo{db_type}_schema -- review the diff and commit"
+        )
 
     assert expected_path.exists(), (
         f"No golden schema for Argo{db_type} at {expected_path}. "
@@ -224,6 +243,7 @@ def test_golden_schema(db_type, tmp_path, request):
 # 3. Argo GDAC: raw netCDF -> intermediate PQT parquet
 # ============================================================================
 
+
 @pytest.mark.parametrize(
     "db_type,suffix,dask_client",
     [("PHY", "_prof.nc", "TESTS"), ("BGC", "_Sprof.nc", "TESTS")],
@@ -254,8 +274,12 @@ def test_golden_argo_gdac(db_type, suffix, dask_client, tmp_path, request):
             shutil.rmtree(expected_dir)
         expected_dir.mkdir(parents=True, exist_ok=True)
         shutil.copytree(tmp_path, expected_dir, dirs_exist_ok=True)
-        summary_path.write_text(json.dumps(_summarize(actual), indent=2, sort_keys=True) + "\n")
-        pytest.skip(f"golden regenerated for ARGO-GDAC_{db_type} -- review the diff and commit")
+        summary_path.write_text(
+            json.dumps(_summarize(actual), indent=2, sort_keys=True) + "\n"
+        )
+        pytest.skip(
+            f"golden regenerated for ARGO-GDAC_{db_type} -- review the diff and commit"
+        )
 
     assert expected_dir.exists(), (
         f"No golden files for ARGO-GDAC_{db_type} at {expected_dir}. "

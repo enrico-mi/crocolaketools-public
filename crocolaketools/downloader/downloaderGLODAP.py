@@ -12,10 +12,11 @@
 import requests
 
 from crocolaketools.downloader.downloader import Downloader, first_reachable_url
+
 ##########################################################################
 
 # GLODAPv3.2026 master file constants
-GLODAP_VERSION      = "3"
+GLODAP_VERSION = "3"
 GLODAP_MASTER_FNAME = f"GLODAPv{GLODAP_VERSION}_Merged_Master_File.csv"
 
 # Primary source: NOAA NCEI / OCADS (plain CSV)
@@ -83,8 +84,8 @@ class DownloaderGLODAP(Downloader):
         """
         if config is None:
             config = {
-                'db': 'GLODAP',
-                'db_type': 'PHY',
+                "db": "GLODAP",
+                "db_type": "PHY",
             }
 
         # base class resolves input_path from config + datasets.yaml and
@@ -155,6 +156,7 @@ class DownloaderGLODAP(Downloader):
             If all candidate URLs are unreachable.
         """
         return first_reachable_url([GLODAP_URL_NCEI, GLODAP_URL_GEOMAR], timeout=5)
+
 
 ##########################################################################
 

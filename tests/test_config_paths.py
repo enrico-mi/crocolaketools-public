@@ -69,7 +69,9 @@ class TestConfigPaths:
 
         This is what lets a site config name paths outside the package.
         """
-        assert cfgp.resolve_config_path("/srv/crocolake/phy") == Path("/srv/crocolake/phy")
+        assert cfgp.resolve_config_path("/srv/crocolake/phy") == Path(
+            "/srv/crocolake/phy"
+        )
 
     def test_symlinks_are_not_resolved(self, tmp_path):
         """Resolution normalises but does not follow symlinks.
@@ -93,7 +95,9 @@ class TestConfigPaths:
         """Only *.example.yaml ship, so there is nothing to load implicitly."""
         pkg = cfgp.get_packaged_config_path()
         for name in cfgp.REQUIRED_CONFIG_FILES:
-            assert not (pkg / name).exists(), f"{name} must not ship; use {name[:-5]}.example.yaml"
+            assert not (
+                pkg / name
+            ).exists(), f"{name} must not ship; use {name[:-5]}.example.yaml"
             assert (pkg / f"{name[:-5]}.example.yaml").is_file()
 
     def test_templates_carry_no_relative_paths(self):
@@ -104,9 +108,14 @@ class TestConfigPaths:
         real location.
         """
         import yaml as _yaml
+
         path_fields = {
-            "input_path", "outdir_pq", "outdir_schema", "tmp_path",
-            "ln_path", "download_path",
+            "input_path",
+            "outdir_pq",
+            "outdir_schema",
+            "tmp_path",
+            "ln_path",
+            "download_path",
         }
         cfg = _yaml.safe_load(
             (cfgp.get_packaged_config_path() / "datasets.example.yaml").read_text()
@@ -129,21 +138,30 @@ class TestDatasetFields:
     def _datasets_with_output():
         """Datasets with an outdir_pq, other than CrocoLake itself."""
         import yaml as _yaml
+
         cfg = _yaml.safe_load(cfgp.get_config_paths_file().read_text())
         return {
-            k: v for k, v in cfg.items()
+            k: v
+            for k, v in cfg.items()
             if isinstance(v, dict) and "outdir_pq" in v and v.get("db") != "CROCOLAKE"
         }
 
     @classmethod
     def _linked_datasets(cls):
         """Datasets that crocolake_symlinks.py links into CrocoLake."""
-        return {k: v for k, v in cls._datasets_with_output().items() if v.get("in_crocolake")}
+        return {
+            k: v
+            for k, v in cls._datasets_with_output().items()
+            if v.get("in_crocolake")
+        }
 
     def test_every_dataset_says_whether_it_is_in_crocolake(self):
         """in_crocolake is required, so adding a dataset forces the decision."""
-        bad = [k for k, v in self._datasets_with_output().items()
-               if not isinstance(v.get("in_crocolake"), bool)]
+        bad = [
+            k
+            for k, v in self._datasets_with_output().items()
+            if not isinstance(v.get("in_crocolake"), bool)
+        ]
         assert not bad, f"in_crocolake missing or not a boolean for {bad}"
 
     def test_raw_argo_gdac_is_not_in_crocolake(self):
@@ -153,21 +171,28 @@ class TestDatasetFields:
 
     def test_every_linked_dataset_declares_a_codename(self):
         """db_codename names the symlink, so CrocoLakeLoader can find it."""
-        missing = [k for k, v in self._linked_datasets().items() if not v.get("db_codename")]
+        missing = [
+            k for k, v in self._linked_datasets().items() if not v.get("db_codename")
+        ]
         assert not missing, f"db_codename missing for {missing}"
 
     def test_codenames_are_unique_per_db_type(self):
         """Two datasets of one type cannot claim the same link name."""
         from collections import Counter
+
         for db_type in ("PHY", "BGC"):
-            names = [v["db_codename"] for v in self._linked_datasets().values()
-                     if v.get("db_type") == db_type]
+            names = [
+                v["db_codename"]
+                for v in self._linked_datasets().values()
+                if v.get("db_type") == db_type
+            ]
             clashes = [n for n, c in Counter(names).items() if c > 1]
             assert not clashes, f"{db_type}: duplicate db_codename {clashes}"
 
     def test_template_declares_the_same_dataset_keys(self):
         """The template must not drift from the config the suite runs against."""
         import yaml as _yaml
+
         template = _yaml.safe_load(
             (cfgp.get_packaged_config_path() / "datasets.example.yaml").read_text()
         )
@@ -212,8 +237,13 @@ class TestConfigDirEnvVar:
         """Absolute site values pass through; relative ones join the site dir."""
         site = self._write_config_dir(tmp_path / "site")
         monkeypatch.setenv(cfgp.CONFIG_DIR_ENV_VAR, str(site))
-        assert cfgp.get_config_paths_field("GLODAP_PHY", "input_path") == Path("/srv/site/in")
-        assert cfgp.get_config_paths_field("GLODAP_PHY", "outdir_pq") == site / "relative/out"
+        assert cfgp.get_config_paths_field("GLODAP_PHY", "input_path") == Path(
+            "/srv/site/in"
+        )
+        assert (
+            cfgp.get_config_paths_field("GLODAP_PHY", "outdir_pq")
+            == site / "relative/out"
+        )
 
     def test_missing_directory_raises(self, monkeypatch, tmp_path):
         """A set-but-broken value is fatal, not a reason to use a default."""
@@ -254,6 +284,7 @@ class TestConfigDirArgument:
     @staticmethod
     def _parse(argv):
         import argparse
+
         parser = argparse.ArgumentParser()
         cfgp.add_config_dir_argument(parser)
         args = parser.parse_args(argv)
@@ -312,6 +343,7 @@ class TestSuiteIsPinnedToTestConfig:
 
     def test_env_var_points_at_the_test_config_dir(self):
         from tests.conftest import TEST_CONFIG_DIR
+
         assert os.environ[cfgp.CONFIG_DIR_ENV_VAR] == str(TEST_CONFIG_DIR)
         assert cfgp.get_config_path() == TEST_CONFIG_DIR
 
@@ -355,11 +387,13 @@ class TestDownloaderConfigResolution:
     def test_input_path_is_an_absolute_path_object(self, tmp_path):
         """input_path is a resolved, absolute Path -- never a string."""
         target = tmp_path / "original"
-        d = Downloader(config={
-            "db": DB,
-            "db_type": DB_TYPE,
-            "input_path": str(target),
-        })
+        d = Downloader(
+            config={
+                "db": DB,
+                "db_type": DB_TYPE,
+                "input_path": str(target),
+            }
+        )
         assert isinstance(d.input_path, Path)
         assert d.input_path.is_absolute()
         assert d.input_path == target
@@ -368,11 +402,13 @@ class TestDownloaderConfigResolution:
         """The destination directory is created if absent."""
         target = tmp_path / "does" / "not" / "exist"
         assert not target.exists()
-        Downloader(config={
-            "db": DB,
-            "db_type": DB_TYPE,
-            "input_path": str(target),
-        })
+        Downloader(
+            config={
+                "db": DB,
+                "db_type": DB_TYPE,
+                "input_path": str(target),
+            }
+        )
         assert target.is_dir()
 
     def test_db_and_db_type_are_stored(self, tmp_path):
@@ -383,11 +419,13 @@ class TestDownloaderConfigResolution:
         after upper-casing only its own copy.
         """
         with pytest.warns(UserWarning, match="not matching at key db_type"):
-            d = Downloader(config={
-                "db": DB,
-                "db_type": DB_TYPE.lower(),
-                "input_path": str(tmp_path),
-            })
+            d = Downloader(
+                config={
+                    "db": DB,
+                    "db_type": DB_TYPE.lower(),
+                    "input_path": str(tmp_path),
+                }
+            )
         assert d.db == DB
         assert d.db_type == DB_TYPE
 
@@ -409,23 +447,27 @@ class TestDownloaderConfigResolution:
         """A key the user supplies is not overwritten by the disk value."""
         disk = cfgp.get_config_paths_db_dict(DB_KEY)
         assert disk["overwrite"] is True, "fixture assumes datasets.yaml sets True"
-        d = Downloader(config={
-            "db": DB,
-            "db_type": DB_TYPE,
-            "input_path": str(tmp_path),
-            "overwrite": False,
-        })
+        d = Downloader(
+            config={
+                "db": DB,
+                "db_type": DB_TYPE,
+                "input_path": str(tmp_path),
+                "overwrite": False,
+            }
+        )
         assert d.overwrite is False
 
     def test_download_option_defaults(self, tmp_path):
         """Options absent from both user config and datasets.yaml take defaults."""
         disk = cfgp.get_config_paths_db_dict(DB_KEY)
         assert "num_threads" not in disk and "dryrun" not in disk
-        d = Downloader(config={
-            "db": DB,
-            "db_type": DB_TYPE,
-            "input_path": str(tmp_path),
-        })
+        d = Downloader(
+            config={
+                "db": DB,
+                "db_type": DB_TYPE,
+                "input_path": str(tmp_path),
+            }
+        )
         assert d.num_threads == 4
         assert d.dryrun is False
 

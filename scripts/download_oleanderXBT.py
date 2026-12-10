@@ -18,6 +18,7 @@ from crocolaketools.downloader.downloaderOleanderXBT import (
     OLEANDER_BASE_URL,
     DownloaderURLList,
 )
+
 ##########################################################################
 
 
@@ -34,7 +35,7 @@ def download_oleanderXBT(
     log_file="oleanderXBT_download.log",
 ):
     """Resolve URLs and run the OleanderXBT downloader.
- 
+
     Arguments
     ---------
     config     : configuration dict passed to DownloaderURLList.
@@ -55,10 +56,10 @@ def download_oleanderXBT(
         end_year=end_year,
         base_url=base_url,
     )
- 
+
     if not urls:
         return
- 
+
     downloader = DownloaderURLList(
         urls=urls,
         log_file=log_file,
@@ -68,10 +69,10 @@ def download_oleanderXBT(
         config=config,
         base_dir=save_to,
     )
- 
+
     print(f"\nAttempting to download {len(urls)} files to: {downloader.base_dir}")
     completed, failed = downloader.download()
- 
+
     print("\nOleanderXBT download finished.")
     if dryrun:
         print("Dry run complete. No files were actually downloaded.")
@@ -82,55 +83,52 @@ def download_oleanderXBT(
 
 def main():
     parser = argparse.ArgumentParser(
-        description='Download OleanderXBT data from a list of URLs or by specifying years.'
+        description="Download OleanderXBT data from a list of URLs or by specifying years."
     )
     parser.add_argument(
-        '-u', '--url_file',
-        help='Path to a text file containing a list of URLs to download.'
+        "-u",
+        "--url_file",
+        help="Path to a text file containing a list of URLs to download.",
     )
     parser.add_argument(
-        '--start_year',
+        "--start_year",
         type=int,
-        help='Start year for downloading OleanderXBT data (e.g., 2020).'
+        help="Start year for downloading OleanderXBT data (e.g., 2020).",
     )
     parser.add_argument(
-        '--end_year',
+        "--end_year",
         type=int,
-        help='End year for downloading OleanderXBT data (e.g., 2024).'
+        help="End year for downloading OleanderXBT data (e.g., 2024).",
     )
     parser.add_argument(
-        '--base_url',
+        "--base_url",
         type=str,
         default=OLEANDER_BASE_URL,
-        help='Base URL for constructing download links (default: ERDDAP OleanderXBT).'
+        help="Base URL for constructing download links (default: ERDDAP OleanderXBT).",
     )
     parser.add_argument(
-        '--save_to',
+        "--save_to",
         type=str,
         default=None,
-        help='Directory to save downloaded and unzipped files.'
+        help="Directory to save downloaded and unzipped files.",
     )
     parser.add_argument(
-        '--threads',
+        "--threads",
         type=int,
         default=4,
-        help='Number of threads to use for downloading.'
+        help="Number of threads to use for downloading.",
     )
     parser.add_argument(
-        '--dryrun',
-        action='store_true',
-        help='If set, no files are downloaded.'
+        "--dryrun", action="store_true", help="If set, no files are downloaded."
     )
     parser.add_argument(
-        '--overwrite',
-        action='store_true',
-        help='If set, overwrite existing files.'
+        "--overwrite", action="store_true", help="If set, overwrite existing files."
     )
     parser.add_argument(
-        '--log_file',
+        "--log_file",
         type=str,
-        default='oleanderXBT_download.log',
-        help='Path to log file (default: oleanderXBT_download.log).'
+        default="oleanderXBT_download.log",
+        help="Path to log file (default: oleanderXBT_download.log).",
     )
 
     cfgp.add_config_argument(parser)
@@ -139,7 +137,7 @@ def main():
     cfgp.apply_config_dir_argument(args)
 
     # selects the OleanderXBT_PHY entry of datasets.yaml; OleanderXBT has PHY only
-    config = {'db': 'OleanderXBT', 'db_type': 'PHY'}
+    config = {"db": "OleanderXBT", "db_type": "PHY"}
 
     download_oleanderXBT(
         config=config,
@@ -153,6 +151,7 @@ def main():
         overwrite=args.overwrite,
         log_file=args.log_file,
     )
+
 
 ##########################################################################
 

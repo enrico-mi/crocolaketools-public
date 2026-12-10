@@ -16,11 +16,14 @@ import pandas as pd
 import pytest
 import yaml
 import xarray as xr
+
 # import argopy requires some workaround to import erddapy because of versions
 # mismatch
 import erddapy.erddapy
-if not hasattr(erddapy.erddapy, '_quote_string_constraints'):
+
+if not hasattr(erddapy.erddapy, "_quote_string_constraints"):
     from erddapy.core.url import _quote_string_constraints
+
     erddapy.erddapy._quote_string_constraints = _quote_string_constraints
 import argopy
 
@@ -78,10 +81,9 @@ def expected_after_unit_conversion(db_name, db_type, croco_col, raw_value, pq_ro
     # coerce object columns), overriding only the value under test
     frame = pq_row.reset_index(drop=True).copy()
     frame[croco_col] = pd.array([raw_value], dtype=frame[croco_col].dtype)
-    converted = convert_fn(
-        dd.from_pandas(frame, npartitions=1), croco_col
-    ).compute()
+    converted = convert_fn(dd.from_pandas(frame, npartitions=1), croco_col).compute()
     return converted[croco_col].iloc[0]
+
 
 ####################################################################################################
 def test_normalize_filters_matches_nanosecond_timestamps(generated_parquet):
@@ -101,9 +103,7 @@ def test_normalize_filters_matches_nanosecond_timestamps(generated_parquet):
     raw = [("JULD", "==", value)]
     assert len(dd.read_parquet(pq_path, columns=["JULD"], filters=raw).compute()) == 0
     nfilters = normalize_filters(raw)
-    normalized = dd.read_parquet(
-        pq_path, columns=["JULD"], filters=nfilters
-    ).compute()
+    normalized = dd.read_parquet(pq_path, columns=["JULD"], filters=nfilters).compute()
     assert len(normalized) == expected
 
 
@@ -114,12 +114,12 @@ def _parquet(generated_parquet):
 
 ####################################################################################################
 class TestData:
-#------------------------------------------------------------------------------#
-# Set of tests that verify that data in the original dataset is in the parquet
-# conversion. Note that because of the size of the data, the integrity tests
-# are often performed on a subset of the whole database.
+    # ------------------------------------------------------------------------------#
+    # Set of tests that verify that data in the original dataset is in the parquet
+    # conversion. Note that because of the size of the data, the integrity tests
+    # are often performed on a subset of the whole database.
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     def _get_scalar_from_ds(self, selected_scalar):
         """Get a scalar value from a dataset, it handles the case where the a
         value is of np datetime64 type
@@ -140,34 +140,30 @@ class TestData:
             try:
                 return np.datetime64(
                     datetime.datetime.strptime(
-                        selected_scalar.item().decode(), 
-                        "%Y%m%d%H%M%S"
+                        selected_scalar.item().decode(), "%Y%m%d%H%M%S"
                     )
                 )
-            except ValueError: # handle 'byte' data that isn't datetime format
+            except ValueError:  # handle 'byte' data that isn't datetime format
                 return selected_scalar.item().decode()
         else:
             return selected_scalar.item()
 
-
-#------------------------------------------------------------------------------#
-    def _check_profiles(self,db_name,db_type,db_name_config=None):
-
+    # ------------------------------------------------------------------------------#
+    def _check_profiles(self, db_name, db_type, db_name_config=None):
         """Pick a random profile given PLATFORM_NUMBER and CYCLE_NUMBER, check that
         there is no duplicate row and that it sorted by increasing PRES values"""
 
         if db_name_config is None:
             db_name_config = db_name
 
-        pq_path = str(get_config_paths_field(db_name_config + "_" + db_type, "outdir_pq"))
+        pq_path = str(
+            get_config_paths_field(db_name_config + "_" + db_type, "outdir_pq")
+        )
         print("parquet dataset path:", pq_path)
 
-        ddf_plat_nb = dd.read_parquet(
-            pq_path+"/",
-            columns=["PLATFORM_NUMBER"]
-        )
-        frac = 20/len(ddf_plat_nb.drop_duplicates())
-        sample_frac = np.min([1,frac]) # max 20 entries
+        ddf_plat_nb = dd.read_parquet(pq_path + "/", columns=["PLATFORM_NUMBER"])
+        frac = 20 / len(ddf_plat_nb.drop_duplicates())
+        sample_frac = np.min([1, frac])  # max 20 entries
 
         # get random platform numbers
         platform_numbers = (
@@ -183,25 +179,20 @@ class TestData:
             ddf_prof = dd.read_parquet(
                 pq_path,
                 columns=["CYCLE_NUMBER"],
-                filters=[ ("PLATFORM_NUMBER", "==", pn)]
+                filters=[("PLATFORM_NUMBER", "==", pn)],
             )
-            profs = (
-                ddf_prof["CYCLE_NUMBER"]
-                .drop_duplicates()
-                .compute()
-            )
+            profs = ddf_prof["CYCLE_NUMBER"].drop_duplicates().compute()
 
             # test (at most) 10 random profiles
-            for p in random.choices(profs.to_list(), k=np.min([10,len(profs.to_list())])):
+            for p in random.choices(
+                profs.to_list(), k=np.min([10, len(profs.to_list())])
+            ):
                 logging.info(f"PLATFORM_NUMBER = {pn}")
                 logging.info(f"CYCLE_NUMBER = {p}")
                 df = dd.read_parquet(
                     pq_path,
-                    columns=["PRES","JULD","LATITUDE","LONGITUDE"],
-                    filters=[
-                        ("PLATFORM_NUMBER", "==", pn),
-                        ("CYCLE_NUMBER", "==", p)
-                    ]
+                    columns=["PRES", "JULD", "LATITUDE", "LONGITUDE"],
+                    filters=[("PLATFORM_NUMBER", "==", pn), ("CYCLE_NUMBER", "==", p)],
                 )
 
                 df = df.dropna(subset=["PRES"])
@@ -210,7 +201,7 @@ class TestData:
                     continue
 
                 # test that ddf has no duplicates for (pressure,time,lat,lon) values
-                df = df[["PRES","JULD","LATITUDE","LONGITUDE"]].compute()
+                df = df[["PRES", "JULD", "LATITUDE", "LONGITUDE"]].compute()
                 # note that Argo's cycle number might have multiple profiles, so
                 # the above still work, but it would not be unique by pressure
                 # (this would be the case if we used N_PROF but CYCLE_NUMBER
@@ -225,16 +216,19 @@ class TestData:
                 def check_sorted(pres):
                     """Check that PRES is sorted"""
                     return pres.is_monotonic_increasing
-                condition = df.groupby(["JULD","LATITUDE","LONGITUDE"])["PRES"].apply(check_sorted)
+
+                condition = df.groupby(["JULD", "LATITUDE", "LONGITUDE"])["PRES"].apply(
+                    check_sorted
+                )
 
                 assert condition.all()
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     @pytest.mark.parametrize("db_type", ["PHY", "BGC"])
     def test_data_integrity_glodap_v3_csv(self, db_type):
         """Compare representative valid GLODAPv3 CSV values with Parquet."""
-        pq_path = get_config_paths_field( "GLODAP_" + db_type, "outdir_pq" )
-        source_path = get_config_paths_field( "GLODAP_" + db_type, "input_path" )
+        pq_path = get_config_paths_field("GLODAP_" + db_type, "outdir_pq")
+        source_path = get_config_paths_field("GLODAP_" + db_type, "input_path")
         source_path = source_path / "demo_GLODAP.csv"
 
         source = pd.read_csv(source_path)
@@ -270,28 +264,28 @@ class TestData:
         if source_match.empty:
             pytest.skip("Parquet output does not correspond to the v3 demo CSV.")
         source = source_match.iloc[0]
-        nfilters = normalize_filters([
+        nfilters = normalize_filters(
+            [
                 ("PLATFORM_NUMBER", "==", source["expocode"]),
                 ("JULD", "==", output_row["JULD"]),
-            ])
+            ]
+        )
         result = dd.read_parquet(
             pq_path,
             filters=nfilters,
             columns=["PRES", output_name],
         ).compute()
-        result = result[
-            np.isclose(result["PRES"], source["pressure"], atol=1e-4)
-        ]
+        result = result[np.isclose(result["PRES"], source["pressure"], atol=1e-4)]
 
         assert len(result) == 1
         # CrocoLake stores measured variables as float32. Compare in float32
         # rather than with a fixed absolute tolerance
         assert np.float32(result[output_name].iloc[0]) == np.float32(source[value_name])
 
-
-#------------------------------------------------------------------------------#
-    def _check_variables_nc(self,db_name,db_type,db_name_config=None,nc_pattern=None):
-
+    # ------------------------------------------------------------------------------#
+    def _check_variables_nc(
+        self, db_name, db_type, db_name_config=None, nc_pattern=None
+    ):
         """Pick a random variable in a random original netCDF file and find it
         in the parquet version, check that they are equal
 
@@ -308,8 +302,8 @@ class TestData:
         if nc_pattern is None:
             nc_pattern = "*.nc"
 
-        nc_path = get_config_paths_field(db_name_config + "_" + db_type, "input_path" )
-        pq_path = get_config_paths_field(db_name_config + "_" + db_type, "outdir_pq" )
+        nc_path = get_config_paths_field(db_name_config + "_" + db_type, "input_path")
+        pq_path = get_config_paths_field(db_name_config + "_" + db_type, "outdir_pq")
 
         declared_columns = set(db_params.params["CROCOLAKE_" + db_type + "_QC"])
         # every fixture dataset is a single row group of <=450 rows: hold it in
@@ -329,19 +323,31 @@ class TestData:
         # remove PLATFORM_NUMBER from params_db2crocolake because it needs to be dealt with separately
         # (in general it is not unique given lat, lon, profile)
 
-        multi = ["CYCLE_NUMBER", "PLATFORM_NUMBER", "DATA_MODE", "DIRECTION",
-                 "JULD_QC", "LATITUDE", "LONGITUDE", "POSITION_QC", "JULD"]
+        multi = [
+            "CYCLE_NUMBER",
+            "PLATFORM_NUMBER",
+            "DATA_MODE",
+            "DIRECTION",
+            "JULD_QC",
+            "LATITUDE",
+            "LONGITUDE",
+            "POSITION_QC",
+            "JULD",
+        ]
 
         # PLATFORM_NUMBER needs to be handled differently for spray gliders
         # because it's not 1:1 conversion but there is some extra step (not
         # implemented yet)
         if db_name == "SprayGliders":
-            params_in_crocolake = [k for k, v in params_db2crocolake.items()
-                                   if v not in ["PLATFORM_NUMBER"]]
+            params_in_crocolake = [
+                k
+                for k, v in params_db2crocolake.items()
+                if v not in ["PLATFORM_NUMBER"]
+            ]
         else:
             params_in_crocolake = params_db2crocolake.keys()
 
-        params_crocolake2db = db_params.params[ "CROCOLAKE2" + db_name]
+        params_crocolake2db = db_params.params["CROCOLAKE2" + db_name]
         lat_name = params_crocolake2db["LATITUDE"]
         lon_name = params_crocolake2db["LONGITUDE"]
 
@@ -358,17 +364,15 @@ class TestData:
                 else:
                     ds = xr.open_dataset(nc_file, engine="h5netcdf")
 
-                #only test variables that are preserved in crocolake
-                variables = list(
-                    set(list(ds.data_vars)) & set(params_in_crocolake)
-                )
+                # only test variables that are preserved in crocolake
+                variables = list(set(list(ds.data_vars)) & set(params_in_crocolake))
                 variables = [
                     v for v in variables if params_db2crocolake[v] in declared_columns
                 ]
 
                 if db_name == "Saildrones":
                     # Exclude coordinate variables ('latitude', 'longitude', 'time') for Saildrones
-                    # since they do not have corresponding depth information, which is required 
+                    # since they do not have corresponding depth information, which is required
                     # for uniquely identifying each row in the dataset.
                     excluded_vars = {lat_name, lon_name, "time"}
                     variables = [v for v in variables if v not in excluded_vars]
@@ -377,7 +381,7 @@ class TestData:
             return ds_cache[nc_file]
 
         for j in range(1000):
-            nc_file = random.choice( nc_files )
+            nc_file = random.choice(nc_files)
             ds, variables = open_nc(nc_file)
 
             logging.info(f"ds_vars:{list(ds.data_vars)}")
@@ -385,17 +389,26 @@ class TestData:
             logging.info(f"variables:{variables}")
             random_var = random.choice(variables)
             var_data = ds[random_var]
-            indices = {dim: random.randint(0, size - 1) for dim, size in var_data.sizes.items()}
+            indices = {
+                dim: random.randint(0, size - 1) for dim, size in var_data.sizes.items()
+            }
             if len(ds[random_var].dims) > 0:
                 nc_value = self._get_scalar_from_ds(var_data.isel(**indices))
             else:
                 nc_value = self._get_scalar_from_ds(var_data)
 
             if len(ds[random_var].dims) > 0:
-                shared_indices_lat = {dim: idx for dim, idx in indices.items() if dim in ds[lat_name].dims}
-                shared_indices_lon = {dim: idx for dim, idx in indices.items() if dim in ds[lon_name].dims}
-            else: # scalar has no indices, we just need to assign
-                shared_indices_lat = {dim: random.randint(0, size - 1) for dim, size in ds[lat_name].sizes.items()}
+                shared_indices_lat = {
+                    dim: idx for dim, idx in indices.items() if dim in ds[lat_name].dims
+                }
+                shared_indices_lon = {
+                    dim: idx for dim, idx in indices.items() if dim in ds[lon_name].dims
+                }
+            else:  # scalar has no indices, we just need to assign
+                shared_indices_lat = {
+                    dim: random.randint(0, size - 1)
+                    for dim, size in ds[lat_name].sizes.items()
+                }
                 shared_indices_lon = shared_indices_lat
 
             nc_lat = self._get_scalar_from_ds(ds[lat_name].isel(**shared_indices_lat))
@@ -412,7 +425,7 @@ class TestData:
             logging.info(f"indices: {indices}")
             logging.info(f"coordinates:")
             if logging.getLogger().isEnabledFor(logging.INFO):
-                for k,v in indices.items():
+                for k, v in indices.items():
                     logging.info(f"{k} : {self._get_scalar_from_ds(ds[k][v])}")
             logging.info(f"nc_value: {nc_value}")
 
@@ -422,21 +435,23 @@ class TestData:
             indices_pq = {}
             for k, v in indices.items():
                 if k in params_db2crocolake:
-                    indices_pq[ params_db2crocolake[k] ] = self._get_scalar_from_ds(ds[k][v])
+                    indices_pq[params_db2crocolake[k]] = self._get_scalar_from_ds(
+                        ds[k][v]
+                    )
                 else:
                     if db_name == "OleanderXBT":
                         nc_depth = self._get_scalar_from_ds(ds["depth"].isel(**indices))
-                        indices_pq[ "DEPTH" ] = nc_depth
+                        indices_pq["DEPTH"] = nc_depth
                     elif db_name == "Saildrones":
                         depth_map = db_params.params["Saildrones_depth_map"]
                         nc_depth = depth_map[random_var]
                         nc_juld = self._get_scalar_from_ds(ds["time"].isel(**indices))
-                        indices_pq[ "DEPTH" ] = np.float32(nc_depth)
-                        indices_pq[ "JULD" ] = nc_juld
-            indices_pq[ "LATITUDE" ] = nc_lat
-            indices_pq[ "LONGITUDE" ] = nc_lon
+                        indices_pq["DEPTH"] = np.float32(nc_depth)
+                        indices_pq["JULD"] = nc_juld
+            indices_pq["LATITUDE"] = nc_lat
+            indices_pq["LONGITUDE"] = nc_lon
             if db_name_config != "ARGO-GDAC":
-                indices_pq[ "LONGITUDE" ] = (indices_pq[ "LONGITUDE" ] - 180) % 360 - 180
+                indices_pq["LONGITUDE"] = (indices_pq["LONGITUDE"] - 180) % 360 - 180
             cols_pq.extend(indices_pq.keys())
 
             logging.info(f"var_pq: {var_pq}")
@@ -452,11 +467,11 @@ class TestData:
             needs_conversion = converts_units(db_name, db_type, var_pq)
             mask = pd.Series(True, index=pq_df.index)
             for column, value in indices_pq.items():
-                mask &= (pq_df[column] == value)
-            ddf = pq_df[mask]    # this should be one row or an empty dataframe
-                                 # (if the was missing and the whole row it ended
-                                 # up into contained missing data that was thus
-                                 # discarded)
+                mask &= pq_df[column] == value
+            ddf = pq_df[mask]  # this should be one row or an empty dataframe
+            # (if the was missing and the whole row it ended
+            # up into contained missing data that was thus
+            # discarded)
             if not needs_conversion:
                 ddf = ddf[[var_pq]]
             if ddf.shape[0] == 0:
@@ -468,21 +483,20 @@ class TestData:
                     # some missing data might be stored as extremely large negative num
                     # (e.g, -9.999900276792041e+20). that should be treated as missing
                     nc_value = np.nan
-                    
+
                 assert pd.isna(nc_value)
                 continue
 
             # otherwise ddf has multiple rows only for the variables in multi or
             # if random_var was constant for a given file (float), but all rows
             # should be identical
-            if var_pq in multi or len(ds[random_var].dims)==0:
+            if var_pq in multi or len(ds[random_var].dims) == 0:
                 ddf = ddf.drop_duplicates()
 
             # otherwise has at most one row
             assert ddf.shape[0] == 1
 
-
-            pq_value = ddf[var_pq].values[0] # this should be a scalar or a pd.NA
+            pq_value = ddf[var_pq].values[0]  # this should be a scalar or a pd.NA
             logging.info(f"pq_value: {pq_value}")
 
             # the stored value may be in different units than the source; apply
@@ -526,10 +540,12 @@ class TestData:
         for ds, _ in ds_cache.values():
             ds.close()
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     def _check_variables_csv(self, db_name, db_type):
         """Compare a sample of valid SPOTS CSV observations with Parquet."""
-        csv_path = get_config_paths_field( db_name + "_" + db_type, "input_path" ) / "spots.csv"
+        csv_path = (
+            get_config_paths_field(db_name + "_" + db_type, "input_path") / "spots.csv"
+        )
         source = pd.read_csv(csv_path)
         source["CTDPRS"] = source["CTDPRS"].astype("float32")
         source["TIME"] = source["TIME"].fillna(0)
@@ -541,10 +557,7 @@ class TestData:
         )
         profile_columns = ["TimeSeriesSite", "CRUISE", "STNNBR", "CASTNO"]
         source["_profile_key"] = (
-            source[profile_columns]
-            .fillna("")
-            .astype("string")
-            .agg("|".join, axis=1)
+            source[profile_columns].fillna("").astype("string").agg("|".join, axis=1)
         )
         profiles = (
             source[profile_columns + ["_profile_key"]]
@@ -562,10 +575,12 @@ class TestData:
 
         rename = db_params.params["SPOTS2CROCOLAKE"]
         parquet = dd.read_parquet(
-            os.path.abspath(os.path.join(
-                importlib.resources.files("crocolaketools.config"),
-                config["outdir_pq"],
-            ))
+            os.path.abspath(
+                os.path.join(
+                    importlib.resources.files("crocolaketools.config"),
+                    config["outdir_pq"],
+                )
+            )
         ).compute()
         for source_name, parquet_name in rename.items():
             if source_name not in source or parquet_name not in parquet:
@@ -608,62 +623,47 @@ class TestData:
                     else:
                         assert np.float32(actual) == np.float32(expected)
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     def test_data_integrity_spraygliders_phy(self):
-        self._check_variables_nc(
-            db_type="PHY",
-            db_name="SprayGliders"
-        )
+        self._check_variables_nc(db_type="PHY", db_name="SprayGliders")
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     def test_data_integrity_spraygliders_bgc(self):
 
-        self._check_variables_nc(
-            db_type="BGC",
-            db_name="SprayGliders"
-        )
-         
-#------------------------------------------------------------------------------#
-    def test_data_integrity_saildrones_phy(self):
-        self._check_variables_nc(
-            db_type="PHY",
-            db_name="Saildrones"
-        )
+        self._check_variables_nc(db_type="BGC", db_name="SprayGliders")
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
+    def test_data_integrity_saildrones_phy(self):
+        self._check_variables_nc(db_type="PHY", db_name="Saildrones")
+
+    # ------------------------------------------------------------------------------#
     def test_data_integrity_saildrones_bgc(self):
 
-        self._check_variables_nc(
-            db_type="BGC",
-            db_name="Saildrones"
-        )
-     
-#------------------------------------------------------------------------------#
-    def test_data_integrity_oleanderXBT_phy(self):
-        self._check_variables_nc(
-            db_type="PHY",
-            db_name="OleanderXBT"
-        )
+        self._check_variables_nc(db_type="BGC", db_name="Saildrones")
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
+    def test_data_integrity_oleanderXBT_phy(self):
+        self._check_variables_nc(db_type="PHY", db_name="OleanderXBT")
+
+    # ------------------------------------------------------------------------------#
     def test_data_integrity_argogdac_phy(self):
         self._check_variables_nc(
             db_type="PHY",
             db_name="Argo",
             db_name_config="ARGO-GDAC",
-            nc_pattern="*_prof.nc"
+            nc_pattern="*_prof.nc",
         )
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     def test_data_integrity_argogdac_bgc(self):
         self._check_variables_nc(
             db_type="BGC",
             db_name="Argo",
             db_name_config="ARGO-GDAC",
-            nc_pattern="*_Sprof.nc"
+            nc_pattern="*_Sprof.nc",
         )
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     @pytest.mark.skip(reason="disabled pending official SPOTS support")
     def test_data_integrity_spots_phy(self):
         self._check_variables_csv("SPOTS", "PHY")
@@ -672,42 +672,39 @@ class TestData:
     def test_data_integrity_spots_bgc(self):
         self._check_variables_csv("SPOTS", "BGC")
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     def test_profiles_spraygliders_phy(self):
         self._check_profiles(
             db_type="PHY",
             db_name="SprayGliders",
         )
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     def test_profiles_spraygliders_bgc(self):
         self._check_profiles(
             db_type="BGC",
             db_name="SprayGliders",
         )
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     def test_profiles_saildrones_phy(self):
         self._check_profiles(
             db_type="PHY",
             db_name="Saildrones",
         )
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     def test_profiles_saildrones_bgc(self):
         self._check_profiles(
             db_type="BGC",
             db_name="Saildrones",
         )
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     def test_profiles_oleanderXBT_phy(self):
-        self._check_profiles(
-            db_type="PHY",
-            db_name="OleanderXBT"
-        )
+        self._check_profiles(db_type="PHY", db_name="OleanderXBT")
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     def test_profiles_argogdac_phy(self):
         self._check_profiles(
             db_type="PHY",
@@ -715,7 +712,7 @@ class TestData:
             db_name_config="ARGO-GDAC",
         )
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     def test_profiles_argogdac_bgc(self):
         self._check_profiles(
             db_type="BGC",
@@ -723,7 +720,7 @@ class TestData:
             db_name_config="ARGO-GDAC",
         )
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     def test_profiles_argoqc_phy(self):
         self._check_profiles(
             db_type="PHY",
@@ -731,7 +728,7 @@ class TestData:
             db_name_config="ARGO",
         )
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     def test_profiles_argoqc_bgc(self):
         self._check_profiles(
             db_type="BGC",
@@ -739,14 +736,14 @@ class TestData:
             db_name_config="ARGO",
         )
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     def test_profiles_glodap_phy(self):
         self._check_profiles(
             db_type="PHY",
             db_name="GLODAP",
         )
 
-#------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     def test_profiles_glodap_bgc(self):
         self._check_profiles(
             db_type="BGC",

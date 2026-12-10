@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Optional, Union
 
 import yaml
+
 ##########################################################################
 
 #: Environment variable naming the directory to read configuration from.
@@ -24,6 +25,7 @@ CONFIG_DIR_ENV_VAR = "CROCOLAKE_CONFIG_DIR"
 #: somewhere else, which is never what the author of either file intended.
 REQUIRED_CONFIG_FILES = ("datasets.yaml", "dask_cluster.yaml")
 
+
 class ConfigDirError(RuntimeError):
     """Raised when CROCOLAKE_CONFIG_DIR is missing or unusable.
 
@@ -31,9 +33,11 @@ class ConfigDirError(RuntimeError):
     either names the configuration it wants or it stops.
     """
 
+
 def get_packaged_config_path() -> Path:
     """Return the directory holding the packaged configuration templates."""
     return Path(importlib.resources.files("crocolaketools.config"))
+
 
 def get_config_path() -> Path:
     """Return the directory that configuration files are resolved against.
@@ -68,8 +72,10 @@ def get_config_path() -> Path:
         )
     return Path(os.path.abspath(config_dir))
 
+
 def get_config_paths_file() -> Path:
     return get_config_path() / "datasets.yaml"
+
 
 def get_config_paths_db_dict(db_name: str) -> dict[str, Any]:
     config_paths = get_config_paths_file()
@@ -77,16 +83,19 @@ def get_config_paths_db_dict(db_name: str) -> dict[str, Any]:
         config_db = yaml.safe_load(f)[db_name]
     return config_db
 
+
 def get_config_paths_field(db_name: str, field: str) -> Path:
     config_db = get_config_paths_db_dict(db_name)
     return resolve_config_path(config_db[field])
 
+
 def get_config_cluster_file() -> Path:
     return get_config_path() / "dask_cluster.yaml"
 
+
 def get_config_cluster_db_dict(
-        db_name: str,
-        config_file: Optional[Union[str, Path]] = None,
+    db_name: str,
+    config_file: Optional[Union[str, Path]] = None,
 ) -> dict[str, Any]:
     """Read db_name's cluster settings.
 
@@ -98,9 +107,11 @@ def get_config_cluster_db_dict(
         config_db = yaml.safe_load(f)[db_name]
     return config_db
 
+
 def get_config_cluster_field(db_name: str, field: str) -> Path:
     config_db = get_config_cluster_db_dict(db_name)
     return resolve_config_path(config_db[field])
+
 
 def add_config_dir_argument(parser) -> None:
     """Add --config-dir to an argparse parser.
@@ -118,6 +129,7 @@ def add_config_dir_argument(parser) -> None:
         ),
     )
 
+
 def add_config_argument(parser) -> None:
     """Add --config to an argparse parser. It is accepted and ignored.
 
@@ -130,6 +142,7 @@ def add_config_argument(parser) -> None:
         help="Ignored, kept for compatibility: paths come from datasets.yaml by default.",
     )
 
+
 def paths_from_config(parser, args, input_option: str, path_options=()) -> bool:
     """Return True if a script should read its paths from datasets.yaml.
 
@@ -137,6 +150,7 @@ def paths_from_config(parser, args, input_option: str, path_options=()) -> bool:
     its command-line paths instead. Giving any of path_options (e.g. "-o")
     without input_option is an error, rather than being silently ignored.
     """
+
     def given(option):
         return getattr(args, option.lstrip("-").replace("-", "_")) is not None
 
@@ -149,6 +163,7 @@ def paths_from_config(parser, args, input_option: str, path_options=()) -> bool:
             f"the paths come from datasets.yaml"
         )
     return True
+
 
 def apply_config_dir_argument(args) -> None:
     """Honour --config-dir, if the parser defined one and the user gave it.
@@ -163,6 +178,7 @@ def apply_config_dir_argument(args) -> None:
         os.environ[CONFIG_DIR_ENV_VAR] = os.path.abspath(
             os.path.expanduser(str(config_dir))
         )
+
 
 def resolve_config_path(value: Union[str, Path]) -> Path:
     """Resolve a path read from a config file against the config directory.

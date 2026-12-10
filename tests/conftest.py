@@ -27,6 +27,7 @@ import crocolaketools.config.config_paths as cfgp  # noqa: E402
 # Dask Fixtures
 # ============================================================================
 
+
 @pytest.fixture
 def dask_client(request):
     """Client built from the named key's settings in
@@ -36,14 +37,18 @@ def dask_client(request):
     Indirect fixture: parametrize with the dask_cluster.yaml key to use,
     e.g. @pytest.mark.parametrize("dask_client", ["TESTS"], indirect=True)
     """
-    config_cluster = cfgp.get_config_cluster_db_dict(request.param, config_file=TEST_CONFIG_CLUSTER_FILE)
+    config_cluster = cfgp.get_config_cluster_db_dict(
+        request.param, config_file=TEST_CONFIG_CLUSTER_FILE
+    )
     client = Client(**config_cluster)
     yield client
     client.close()
 
+
 # ============================================================================
 # Network guardrail
 # ============================================================================
+
 
 def pytest_collection_modifyitems(config, items):
     """Fail any downloader test that opens a socket.
@@ -57,9 +62,11 @@ def pytest_collection_modifyitems(config, items):
         if item.path.name.startswith("test_downloader"):
             item.add_marker(pytest.mark.disable_socket)
 
+
 # ============================================================================
 # Path Fixtures
 # ============================================================================
+
 
 def pytest_addoption(parser):
     """Add custom command-line flag for golden tests."""
@@ -70,14 +77,17 @@ def pytest_addoption(parser):
         help="Update the golden reference files with current test outputs",
     )
 
+
 @pytest.fixture
 def update_golden(request):
     """Fixture to check if the --update-golden flag is present."""
     return request.config.getoption("--update-golden")
 
+
 # ============================================================================
 # Generated parquet fixtures
 # ============================================================================
+
 
 @pytest.fixture(scope="session")
 def generated_parquet(tmp_path_factory):
@@ -97,12 +107,16 @@ def generated_parquet(tmp_path_factory):
     from crocolaketools.converter.converterArgoGDAC import ConverterArgoGDAC
     from tests.golden_registry import DATA_REGISTRY
 
-    gdac_dac_dir = Path(__file__).parent / "fixtures" / "demo_ARGO_GDAC" / "GDAC" / "dac"
+    gdac_dac_dir = (
+        Path(__file__).parent / "fixtures" / "demo_ARGO_GDAC" / "GDAC" / "dac"
+    )
     # convert_dask_tools regenerates the schema rather than reading the
     # committed one; test_golden_schema is what checks the two agree
     schemas_dir = tmp_path_factory.mktemp("gdac_schemas")
 
-    config_cluster = cfgp.get_config_cluster_db_dict("TESTS", config_file=TEST_CONFIG_CLUSTER_FILE)
+    config_cluster = cfgp.get_config_cluster_db_dict(
+        "TESTS", config_file=TEST_CONFIG_CLUSTER_FILE
+    )
     client = Client(**config_cluster)
     try:
         for target in DATA_REGISTRY:
@@ -110,13 +124,17 @@ def generated_parquet(tmp_path_factory):
                 # ARGO-GDAC has no Converter subclass: it is the raw netCDF ->
                 # PQT stage, reached through ConverterArgoGDAC (which is what
                 # production runs) rather than the daskTools it wraps.
-                out_dir = Path(str(get_config_paths_field(target.config_key, "outdir_pq")))
+                out_dir = Path(
+                    str(get_config_paths_field(target.config_key, "outdir_pq"))
+                )
                 if out_dir.exists():
                     shutil.rmtree(out_dir)
                 out_dir.mkdir(parents=True)
-                flist = sorted(str(p) for p in gdac_dac_dir.glob(f"*/*/*{target.nc_suffix}"))
+                flist = sorted(
+                    str(p) for p in gdac_dac_dir.glob(f"*/*/*{target.nc_suffix}")
+                )
                 assert flist, f"no {target.nc_suffix} files under {gdac_dac_dir}"
-                flists = ([flist, []] if target.db_type == "PHY" else [[], flist])
+                flists = [flist, []] if target.db_type == "PHY" else [[], flist]
                 ConverterArgoGDAC.convert_dask_tools(
                     flists,
                     [[], []],
@@ -135,7 +153,9 @@ def generated_parquet(tmp_path_factory):
                 if converter.tmp_path.is_dir():
                     shutil.rmtree(converter.tmp_path)
                 input_files = [f.name for f in converter.input_path.glob("*.nc")]
-                converter.prepare_data(flist=input_files, lock=Lock(), chunk_profile=target.chunk_profile)
+                converter.prepare_data(
+                    flist=input_files, lock=Lock(), chunk_profile=target.chunk_profile
+                )
                 chunk_files = sorted(f.name for f in converter.tmp_path.glob("*.nc"))
                 converter.convert(filenames=chunk_files)
     finally:

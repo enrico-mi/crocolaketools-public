@@ -23,20 +23,23 @@ else:
     try:
         from more_itertools import batched
     except ImportError:
+
         def batched(iterable, chunk_size):
             iterator = iter(iterable)
             while chunk := tuple(islice(iterator, chunk_size)):
                 yield chunk
 
-root = '.'
+
+root = "."
 ##########################################################################
 
 # Function to download and parse GDAC synthetic profile index file
 #: GDAC mirrors, in the order they are tried.
 GDAC_MIRRORS = (
-    'https://data-argo.ifremer.fr/',
-    'https://www.usgodae.org/ftp/outgoing/argo/',
+    "https://data-argo.ifremer.fr/",
+    "https://www.usgodae.org/ftp/outgoing/argo/",
 )
+
 
 def get_gdac_url(mirrors=GDAC_MIRRORS, timeout=10):
     """Return the root URL of the first reachable GDAC mirror.
@@ -50,7 +53,26 @@ def get_gdac_url(mirrors=GDAC_MIRRORS, timeout=10):
     """
     return first_reachable_url(mirrors, timeout=timeout)
 
-def argo_gdac(gdac_path='./', dataset="bgc", lat_range=None,lon_range=None,start_date=None,end_date=None,sensors=None,floats=None,overwrite_profiles=False,skip_downloads=True,download_individual_profs=False,save_to=None,verbose=True,dryrun=False,dac_url_root=None,checktime=True, NPROC=1):
+
+def argo_gdac(
+    gdac_path="./",
+    dataset="bgc",
+    lat_range=None,
+    lon_range=None,
+    start_date=None,
+    end_date=None,
+    sensors=None,
+    floats=None,
+    overwrite_profiles=False,
+    skip_downloads=True,
+    download_individual_profs=False,
+    save_to=None,
+    verbose=True,
+    dryrun=False,
+    dac_url_root=None,
+    checktime=True,
+    NPROC=1,
+):
     """Downloads GDAC Sprof index file, then selects float profiles based on criteria.
       Either returns information on profiles and floats (if skip_downloads=True) or downloads them (if False).
 
@@ -92,108 +114,153 @@ def argo_gdac(gdac_path='./', dataset="bgc", lat_range=None,lon_range=None,start
     """
 
     if dryrun and not checktime:
-        print("Even if you selected dryrun, the GDAC index file is going to be "
-        "updated to get the most recent data: this might take a while as the "
-        "index file is more than 200 MB large.")
+        print(
+            "Even if you selected dryrun, the GDAC index file is going to be "
+            "updated to get the most recent data: this might take a while as the "
+            "index file is more than 200 MB large."
+        )
         print("If you want to skip updating the index, set checktime=False.")
 
     print("gdac_path:")
     print(gdac_path)
     dataset = dataset.lower()
-    if dataset=="bgc":
-        gdac_name = 'argo_synthetic-profile_index.txt'
-    elif dataset=="phy":
-        gdac_name = 'ar_index_global_prof.txt'
+    if dataset == "bgc":
+        gdac_name = "argo_synthetic-profile_index.txt"
+    elif dataset == "phy":
+        gdac_name = "ar_index_global_prof.txt"
     else:
-        raise ValueError('Dataset variable must be set to bgc or phy.')
+        raise ValueError("Dataset variable must be set to bgc or phy.")
 
     gdac_path = Path(gdac_path)
     gdac_file = gdac_path / gdac_name
     if not gdac_file.is_file():
-        print(gdac_name + ' not found in ' + str(gdac_path) + '. Downloading it if dryrun set to false.')
-        gdac_path.mkdir(parents = True, exist_ok = True)
+        print(
+            gdac_name
+            + " not found in "
+            + str(gdac_path)
+            + ". Downloading it if dryrun set to false."
+        )
+        gdac_path.mkdir(parents=True, exist_ok=True)
 
     if not dryrun:
-        gdac_url  = get_gdac_url()
-        args = (gdac_url,gdac_name,gdac_path,True,verbose,checktime,None)
+        gdac_url = get_gdac_url()
+        args = (gdac_url, gdac_name, gdac_path, True, verbose, checktime, None)
         download_file(args)
 
-  # Load index file into Pandas DataFrame
+    # Load index file into Pandas DataFrame
     gdac_index = pd.read_csv(
         gdac_file,
-        delimiter=',',
+        delimiter=",",
         header=8,
-        parse_dates=['date','date_update'],
-        date_format='%Y%m%d%H%M%S'
+        parse_dates=["date", "date_update"],
+        date_format="%Y%m%d%H%M%S",
     )
 
-  # Establish time and space criteria
-    if lat_range is None:  lat_range = [-90.0,90.0]
-    if lon_range is None:  lon_range = [-180.0,180.0]
+    # Establish time and space criteria
+    if lat_range is None:
+        lat_range = [-90.0, 90.0]
+    if lon_range is None:
+        lon_range = [-180.0, 180.0]
     elif lon_range[0] > 180 or lon_range[1] > 180:
-        if lon_range[0] > 180: lon_range[0] -= 360
-        if lon_range[1] > 180: lon_range[1] -= 360
-    if start_date is None: start_date = datetime(1900,1,1)
-    if end_date is None:   end_date = datetime(2200,1,1)
+        if lon_range[0] > 180:
+            lon_range[0] -= 360
+        if lon_range[1] > 180:
+            lon_range[1] -= 360
+    if start_date is None:
+        start_date = datetime(1900, 1, 1)
+    if end_date is None:
+        end_date = datetime(2200, 1, 1)
 
     # file name convention
     # [institution ('aoml', 'coriolis', etc)] / [wmo_id] / profiles / [real time ('R') or delayed ('D') mode + wmo_id + cycle number + eventual descending profile ('D')] + .nc
-    float_wmoid_regexp = r'[a-z]*/[0-9]*/profiles/[A-Z]*([0-9]*)_[0-9]*[A-Z]*.nc'
-    gdac_index['wmoid'] = gdac_index['file'].str.extract(float_wmoid_regexp).astype(int)
-    filepath_main_regexp = '([a-z]*/[0-9]*/)profiles/[A-Z]*[0-9]*_[0-9]*[A-Z]*.nc'
-    gdac_index['filepath_main'] = gdac_index['file'].str.extract(filepath_main_regexp)
-    filepath_regexp = '([a-z]*/[0-9]*/profiles/)[A-Z]*[0-9]*_[0-9]*[A-Z]*.nc'
-    gdac_index['filepath'] = gdac_index['file'].str.extract(filepath_regexp)
-    filename_regexp = '[a-z]*/[0-9]*/profiles/([A-Z]*[0-9]*_[0-9]*[A-Z]*.nc)'
-    gdac_index['filename'] = gdac_index['file'].str.extract(filename_regexp)
-    cycle_regexp = '[a-z]*/[0-9]*/profiles/[A-Z]*[0-9]*_([0-9]*)[A-Z]*.nc'
-    gdac_index['cycle'] = gdac_index['file'].str.extract(cycle_regexp).astype(int)
+    float_wmoid_regexp = r"[a-z]*/[0-9]*/profiles/[A-Z]*([0-9]*)_[0-9]*[A-Z]*.nc"
+    gdac_index["wmoid"] = gdac_index["file"].str.extract(float_wmoid_regexp).astype(int)
+    filepath_main_regexp = "([a-z]*/[0-9]*/)profiles/[A-Z]*[0-9]*_[0-9]*[A-Z]*.nc"
+    gdac_index["filepath_main"] = gdac_index["file"].str.extract(filepath_main_regexp)
+    filepath_regexp = "([a-z]*/[0-9]*/profiles/)[A-Z]*[0-9]*_[0-9]*[A-Z]*.nc"
+    gdac_index["filepath"] = gdac_index["file"].str.extract(filepath_regexp)
+    filename_regexp = "[a-z]*/[0-9]*/profiles/([A-Z]*[0-9]*_[0-9]*[A-Z]*.nc)"
+    gdac_index["filename"] = gdac_index["file"].str.extract(filename_regexp)
+    cycle_regexp = "[a-z]*/[0-9]*/profiles/[A-Z]*[0-9]*_([0-9]*)[A-Z]*.nc"
+    gdac_index["cycle"] = gdac_index["file"].str.extract(cycle_regexp).astype(int)
 
     # Subset profiles based on time and space criteria
-    gdac_index_subset = gdac_index.loc[np.logical_and.reduce([gdac_index['latitude'] >= lat_range[0],
-                                                              gdac_index['latitude'] <= lat_range[1],
-                                                              gdac_index['date'] >= start_date,
-                                                              gdac_index['date'] <= end_date]),:]
-    if lon_range[1] >= lon_range[0]:    # range does not cross -180/180 or 0/360
-        gdac_index_subset = gdac_index_subset.loc[np.logical_and(gdac_index_subset['longitude'] >= lon_range[0],
-                                                                 gdac_index_subset['longitude'] <= lon_range[1])]
-    elif lon_range[1] < lon_range[0]:   # range crosses -180/180 or 0/360
-        gdac_index_subset = gdac_index_subset.loc[np.logical_or(gdac_index_subset['longitude'] >= lon_range[0],
-                                                                gdac_index_subset['longitude'] <= lon_range[1])]
+    gdac_index_subset = gdac_index.loc[
+        np.logical_and.reduce(
+            [
+                gdac_index["latitude"] >= lat_range[0],
+                gdac_index["latitude"] <= lat_range[1],
+                gdac_index["date"] >= start_date,
+                gdac_index["date"] <= end_date,
+            ]
+        ),
+        :,
+    ]
+    if lon_range[1] >= lon_range[0]:  # range does not cross -180/180 or 0/360
+        gdac_index_subset = gdac_index_subset.loc[
+            np.logical_and(
+                gdac_index_subset["longitude"] >= lon_range[0],
+                gdac_index_subset["longitude"] <= lon_range[1],
+            )
+        ]
+    elif lon_range[1] < lon_range[0]:  # range crosses -180/180 or 0/360
+        gdac_index_subset = gdac_index_subset.loc[
+            np.logical_or(
+                gdac_index_subset["longitude"] >= lon_range[0],
+                gdac_index_subset["longitude"] <= lon_range[1],
+            )
+        ]
 
     # If requested, subset profiles using float WMOID criteria
     if floats is not None:
-        if type(floats) is not list: floats = [floats]
-        gdac_index_subset = gdac_index_subset.loc[gdac_index_subset['wmoid'].isin(floats),:]
+        if type(floats) is not list:
+            floats = [floats]
+        gdac_index_subset = gdac_index_subset.loc[
+            gdac_index_subset["wmoid"].isin(floats), :
+        ]
 
     # If requested, subset profiles using sensor criteria
     if sensors is not None:
-        if not dataset=='bgc': ValueError('sensors can only be used with bgc dataset')
-        if type(sensors) is not list: sensors = [sensors]
+        if not dataset == "bgc":
+            ValueError("sensors can only be used with bgc dataset")
+        if type(sensors) is not list:
+            sensors = [sensors]
         for sensor in sensors:
-            gdac_index_subset = gdac_index_subset.loc[gdac_index_subset['parameters'].str.contains(sensor),:]
+            gdac_index_subset = gdac_index_subset.loc[
+                gdac_index_subset["parameters"].str.contains(sensor), :
+            ]
 
     # There seems to be floats that change management (e.g. from coriolis to
     # bodc), the path is then unique but not the WMO ID
-    wmoid_filepaths, unique_idx = np.unique(gdac_index_subset["filepath_main"], return_index = True)
-    wmoids = gdac_index_subset.iloc[unique_idx]['wmoid']
+    wmoid_filepaths, unique_idx = np.unique(
+        gdac_index_subset["filepath_main"], return_index=True
+    )
+    wmoids = gdac_index_subset.iloc[unique_idx]["wmoid"]
     wmoids = wmoids.to_numpy()
 
     # Just return list of floats and DataFrame with subset of index file, or download each profile
     if not skip_downloads:
         downloaded_filenames = []
         if dac_url_root is None:
-            dac_url_root = get_gdac_url() + 'dac/'
+            dac_url_root = get_gdac_url() + "dac/"
 
         if download_individual_profs:
             for p_idx in gdac_index_subset.index:
-                filename = gdac_index_subset.loc[p_idx]['filename']
+                filename = gdac_index_subset.loc[p_idx]["filename"]
                 downloaded_filenames.append(filename)
-                if not dryrun: # it still returns the filename that would be downloaded
-                    filepath = 'dac/' + gdac_index_subset.loc[p_idx]['filepath']
-                    localpath = Path('./gdac',filepath)
-                    localpath.mkdir(parents= True, exist_ok= True)
-                    args = (dac_url_root + gdac_index_subset.loc[p_idx]['filepath'], filename, save_to, overwrite_profiles, verbose, checktime, None)
+                if not dryrun:  # it still returns the filename that would be downloaded
+                    filepath = "dac/" + gdac_index_subset.loc[p_idx]["filepath"]
+                    localpath = Path("./gdac", filepath)
+                    localpath.mkdir(parents=True, exist_ok=True)
+                    args = (
+                        dac_url_root + gdac_index_subset.loc[p_idx]["filepath"],
+                        filename,
+                        save_to,
+                        overwrite_profiles,
+                        verbose,
+                        checktime,
+                        None,
+                    )
                     download_file(args)
         else:
             urls = []
@@ -201,67 +268,93 @@ def argo_gdac(gdac_path='./', dataset="bgc", lat_range=None,lon_range=None,start
             local_fnames = []
             all_local_fnames = []
             downloaded_paths = []
-            if dataset=='bgc':
-                prof_ext = '_Sprof.nc'
-            elif dataset=='phy':
-                prof_ext = '_prof.nc'
-                
+            if dataset == "bgc":
+                prof_ext = "_Sprof.nc"
+            elif dataset == "phy":
+                prof_ext = "_prof.nc"
+
             for f_idx, wmoid_filepath in enumerate(wmoid_filepaths):
                 filename = str(wmoids[f_idx]) + prof_ext
-                localpath = Path(save_to,wmoid_filepath)
-                localpath.mkdir(parents= True, exist_ok= True)
+                localpath = Path(save_to, wmoid_filepath)
+                localpath.mkdir(parents=True, exist_ok=True)
                 local_filename = localpath / filename
                 all_local_fnames.append(local_filename)
                 if checktime:
                     if more_recent(local_filename, wmoids[f_idx], gdac_index_subset):
                         if verbose:
-                            #print('No profile newer than those already on disk found for WMOID ' + str(wmoids[f_idx]) )
+                            # print('No profile newer than those already on disk found for WMOID ' + str(wmoids[f_idx]) )
                             continue
-                downloaded_filenames.append( filename )
-                urls.append( dac_url_root + wmoid_filepath )
-                localpaths.append( localpath )
+                downloaded_filenames.append(filename)
+                urls.append(dac_url_root + wmoid_filepath)
+                localpaths.append(localpath)
                 local_fnames.append(local_filename)
 
-            if not dryrun: # it still returns the filename that would be downloaded
+            if not dryrun:  # it still returns the filename that would be downloaded
 
                 if NPROC == 1:
-                    for url_path, filename, localpath  in zip(urls, downloaded_filenames, localpaths):
-                        args = (url_path,filename,localpath,overwrite_profiles,verbose,checktime,None)
+                    for url_path, filename, localpath in zip(
+                        urls, downloaded_filenames, localpaths
+                    ):
+                        args = (
+                            url_path,
+                            filename,
+                            localpath,
+                            overwrite_profiles,
+                            verbose,
+                            checktime,
+                            None,
+                        )
                         download_file(args)
 
                 else:
                     nb_to_download = len(downloaded_filenames)
 
                     if NPROC > 100:
-                        print('Limiting to 100 processors.')
+                        print("Limiting to 100 processors.")
                         NPROC = 100
                     if NPROC > nb_to_download:
-                        NPROC = max( [nb_to_download, 1] )
-                        print('More processors than files requested, limiting NPROC to number of files.')
+                        NPROC = max([nb_to_download, 1])
+                        print(
+                            "More processors than files requested, limiting NPROC to number of files."
+                        )
 
+                    print("nb_to_download: " + str(nb_to_download))
 
-                    print('nb_to_download: ' + str(nb_to_download) )
+                    CHUNK_SZ = int(np.ceil(nb_to_download / NPROC))
+                    chunks_fname = list(batched(downloaded_filenames, CHUNK_SZ))
+                    chunks_url = list(batched(urls, CHUNK_SZ))
+                    chunks_saveto = list(batched(localpaths, CHUNK_SZ))
 
-                    CHUNK_SZ = int(np.ceil(nb_to_download/NPROC))
-                    chunks_fname = list(batched(downloaded_filenames,CHUNK_SZ))
-                    chunks_url = list(batched(urls,CHUNK_SZ))
-                    chunks_saveto = list(batched(localpaths,CHUNK_SZ))
-
-                    args_download = [ (rank, overwrite_profiles, verbose, checktime, chunk_url, chunk_fname, chunk_saveto) for rank, (chunk_url, chunk_fname, chunk_saveto) in enumerate(zip(chunks_url, chunks_fname, chunks_saveto)) ]
+                    args_download = [
+                        (
+                            rank,
+                            overwrite_profiles,
+                            verbose,
+                            checktime,
+                            chunk_url,
+                            chunk_fname,
+                            chunk_saveto,
+                        )
+                        for rank, (chunk_url, chunk_fname, chunk_saveto) in enumerate(
+                            zip(chunks_url, chunks_fname, chunks_saveto)
+                        )
+                    ]
 
                     pool_obj = multiprocessing.Pool(processes=NPROC)
                     pool_obj.starmap(download_file_mp, args_download)
                     pool_obj.close()
                     pool_obj.join()
 
-
-        if (not dryrun) and verbose: print("All requested files have been downloaded.")
+        if (not dryrun) and verbose:
+            print("All requested files have been downloaded.")
 
         if dryrun:
             existing_fnames = [path for path in all_local_fnames if Path(path).exists()]
             if verbose:
-                print("Dryrun: no files are downloaded. The following files are"
-                " already on disk and this list will be returned:")
+                print(
+                    "Dryrun: no files are downloaded. The following files are"
+                    " already on disk and this list will be returned:"
+                )
                 print(existing_fnames)
                 # print("Dryrun: no files are downloaded. The following files are"
                 # " not on disk and would be downloaded if dryrun=False (the files"
@@ -276,24 +369,39 @@ def argo_gdac(gdac_path='./', dataset="bgc", lat_range=None,lon_range=None,start
 
         return wmoids, gdac_index_subset
 
-#------------------------------------------------------------------------------#
+
+# ------------------------------------------------------------------------------#
 # download all individual profiles in df
-def download_profiles(df,gdac_root='https://www.usgodae.org/ftp/outgoing/argo/',local_root='./gdac',overwrite=False,verbose=True,checktime=True):
+def download_profiles(
+    df,
+    gdac_root="https://www.usgodae.org/ftp/outgoing/argo/",
+    local_root="./gdac",
+    overwrite=False,
+    verbose=True,
+    checktime=True,
+):
     """download all individual profiles in df"""
     downloaded_filenames = []
     for p_idx in df.index:
-        filename = df.loc[p_idx]['filename']
-        filepath = 'dac/' + df.loc[p_idx]['filepath']
-        localpath = Path(local_root,filepath)
-        localpath.mkdir(parents= True, exist_ok= True)
-        download_file(gdac_root+filepath,filename,
-                      save_to=localpath,overwrite=overwrite,verbose=verbose,checktime=checktime)
+        filename = df.loc[p_idx]["filename"]
+        filepath = "dac/" + df.loc[p_idx]["filepath"]
+        localpath = Path(local_root, filepath)
+        localpath.mkdir(parents=True, exist_ok=True)
+        download_file(
+            gdac_root + filepath,
+            filename,
+            save_to=localpath,
+            overwrite=overwrite,
+            verbose=verbose,
+            checktime=checktime,
+        )
         downloaded_filenames.append(filename)
     return downloaded_filenames
 
-#------------------------------------------------------------------------------#
+
+# ------------------------------------------------------------------------------#
 # Request url
-def get_func(url,stream=True):
+def get_func(url, stream=True):
     """Request url
 
     Arguments:
@@ -302,11 +410,11 @@ def get_func(url,stream=True):
     returns url response
     """
     try:
-        return requests.get(url,stream=stream,auth=None,verify=False)
+        return requests.get(url, stream=stream, auth=None, verify=False)
     except requests.exceptions.ConnectionError as error_tag:
-        print('Error connecting:',error_tag)
+        print("Error connecting:", error_tag)
         time.sleep(1)
-        return get_func(url,stream=stream)
+        return get_func(url, stream=stream)
     except requests.exceptions.RequestException as e:
         print("Request failed:", e)
     except requests.exceptions.HTTPError as e:
@@ -316,13 +424,14 @@ def get_func(url,stream=True):
     except Exception as e:
         print("Other error occurred:", e)
 
-#------------------------------------------------------------------------------#
+
+# ------------------------------------------------------------------------------#
 # Get url file modification time
 def get_time_url(url):
     """Get the most recent modification time of the url"""
     try:
         r = requests.head(url)
-        url_time = r.headers['last-modified']
+        url_time = r.headers["last-modified"]
         return parsedate(url_time)
     except requests.exceptions.RequestException as e:
         print("Request failed:", e)
@@ -333,9 +442,12 @@ def get_time_url(url):
     except Exception as e:
         print("Other error occurred:", e)
 
-#------------------------------------------------------------------------------#
+
+# ------------------------------------------------------------------------------#
 # Function to loop downloads for parallel batches
-def download_file_mp( rank, overwrite_profiles, verbose, checktime, chunk_url, chunk_fname, chunk_saveto):
+def download_file_mp(
+    rank, overwrite_profiles, verbose, checktime, chunk_url, chunk_fname, chunk_saveto
+):
     """Function for each thread to loop over the files within their chunk
 
     Arguments:
@@ -349,15 +461,35 @@ def download_file_mp( rank, overwrite_profiles, verbose, checktime, chunk_url, c
     if rank is not None:
         rank_str = "#" + str(rank) + ": "
     else:
-        rank_str = ''
+        rank_str = ""
 
     nb_downloads = len(chunk_fname)
-    for f_idx, (url_path, filename, save_to) in enumerate(zip(chunk_url,chunk_fname,chunk_saveto)):
-        print(rank_str + '>>> (' + str(round(f_idx*100/nb_downloads)) + '%) File ' + str(f_idx) + ' of ' + str(nb_downloads) + '...')
-        args = [url_path, filename, save_to, overwrite_profiles, verbose, checktime, rank]
+    for f_idx, (url_path, filename, save_to) in enumerate(
+        zip(chunk_url, chunk_fname, chunk_saveto)
+    ):
+        print(
+            rank_str
+            + ">>> ("
+            + str(round(f_idx * 100 / nb_downloads))
+            + "%) File "
+            + str(f_idx)
+            + " of "
+            + str(nb_downloads)
+            + "..."
+        )
+        args = [
+            url_path,
+            filename,
+            save_to,
+            overwrite_profiles,
+            verbose,
+            checktime,
+            rank,
+        ]
         download_file(args)
 
-#------------------------------------------------------------------------------#
+
+# ------------------------------------------------------------------------------#
 # Function to download a single file
 def download_file(args):
     """Downloads and saves a file from a given URL using HTTP protocol.
@@ -377,19 +509,20 @@ def download_file(args):
                  or False to stay silent
     """
 
-    url_path,filename,save_to,overwrite,verbose,checktime,rank = args
+    url_path, filename, save_to, overwrite, verbose, checktime, rank = args
 
     if rank is not None:
         rank_str = "#" + str(rank) + ": "
     else:
-        rank_str = ''
+        rank_str = ""
 
     urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
     if save_to is None:
         save_to = root
     localfile = Path(save_to) / filename
-    if verbose: print(rank_str + '>>>> Destination file: ' + str(localfile) + '.')
+    if verbose:
+        print(rank_str + ">>>> Destination file: " + str(localfile) + ".")
 
     try:
         if localfile.exists():
@@ -399,33 +532,71 @@ def download_file(args):
                 tz = new_file_time.tzinfo
                 current_file_time = current_file_time.replace(tzinfo=tz).astimezone(tz)
                 if not new_file_time > current_file_time:
-                    if verbose: print(rank_str + '>>> File ' + filename + ' at requested URL (' + str(url_path) + ') is not newer than file on disk and is not downloaded.')
+                    if verbose:
+                        print(
+                            rank_str
+                            + ">>> File "
+                            + filename
+                            + " at requested URL ("
+                            + str(url_path)
+                            + ") is not newer than file on disk and is not downloaded."
+                        )
                     return
 
             elif not overwrite:
-                if verbose: print(rank_str + '>>> File ' + filename + ' already exists. Leaving current version.')
+                if verbose:
+                    print(
+                        rank_str
+                        + ">>> File "
+                        + filename
+                        + " already exists. Leaving current version."
+                    )
                 return
             else:
-                if verbose: print(rank_str + '>>> File ' + filename + ' already exists. Overwriting with new version.')
+                if verbose:
+                    print(
+                        rank_str
+                        + ">>> File "
+                        + filename
+                        + " already exists. Overwriting with new version."
+                    )
 
         url_dl = url_path + filename
-        response = get_func(url_dl,stream=True)
+        response = get_func(url_dl, stream=True)
 
         if response.status_code == 404:
-            if verbose: print(rank_str + '>>> File ' + filename + ' returned 404 error during download (requested URL: ' + str(url_dl) + ').')
+            if verbose:
+                print(
+                    rank_str
+                    + ">>> File "
+                    + filename
+                    + " returned 404 error during download (requested URL: "
+                    + str(url_dl)
+                    + ")."
+                )
             return
 
-        with open(localfile,'wb') as out_file:
+        with open(localfile, "wb") as out_file:
             for chunk in response.iter_content(chunk_size=None):
                 out_file.write(chunk)
             del response
-        if verbose: print(rank_str + '>>> Successfully downloaded ' + filename + '.')
+        if verbose:
+            print(rank_str + ">>> Successfully downloaded " + filename + ".")
 
     except Exception as e:
         print("The following error occurred:", e)
-        if verbose: print(rank_str + '>>> An error occurred while trying to download ' + filename + ' from ' + url_path + '.')
+        if verbose:
+            print(
+                rank_str
+                + ">>> An error occurred while trying to download "
+                + filename
+                + " from "
+                + url_path
+                + "."
+            )
 
-#------------------------------------------------------------------------------#
+
+# ------------------------------------------------------------------------------#
 # Return true if current profile collection on disk is more recent than all
 # single profiles in index file (for given wmoid)
 def more_recent(local_filename, wmoid, gdac_index_subset):
@@ -438,5 +609,7 @@ def more_recent(local_filename, wmoid, gdac_index_subset):
             # if date format is not correct, we will download the file anyways
             return
 
-        ref_times = gdac_index_subset.loc[ gdac_index_subset['wmoid'] == wmoid, 'date_update']
-        return all( date < current_file_time for date in ref_times )
+        ref_times = gdac_index_subset.loc[
+            gdac_index_subset["wmoid"] == wmoid, "date_update"
+        ]
+        return all(date < current_file_time for date in ref_times)

@@ -24,7 +24,9 @@ import xarray as xr
 from collections import defaultdict
 from crocolaketools import db_params
 from crocolaketools.converter.converter import Converter
+
 ##########################################################################
+
 
 class ConverterSaildrones(Converter):
     """class ConverterSaildrones: methods to generate parquet schemas for
@@ -38,25 +40,20 @@ class ConverterSaildrones(Converter):
         if config is not None and config.get("db") != "Saildrones":
             raise ValueError("Database must be 'Saildrones'.")
         elif config is None and db_type is not None:
-            config = {
-                "db": "Saildrones",
-                "db_type": db_type.upper()
-            }
+            config = {"db": "Saildrones", "db_type": db_type.upper()}
 
         super().__init__(config)
 
         # define unit conversions for Saildrones
         # DOXY is provided in μmol/L and must become μmol/kg
-        self.cols_to_convert = {
-            "DOXY": "micromol/L2micromol/kg"
-        }
+        self.cols_to_convert = {"DOXY": "micromol/L2micromol/kg"}
 
     # ------------------------------------------------------------------ #
     # Methods                                                            #
     # ------------------------------------------------------------------ #
 
-#------------------------------------------------------------------------------#
-## Read netcdf files and convert them to dask dataframe
+    # ------------------------------------------------------------------------------#
+    ## Read netcdf files and convert them to dask dataframe
     def read_to_ddf(self, flist=None, lock=None):
         """Read list of netCDF files and generate list of delayed objects with
         processed data
@@ -70,7 +67,9 @@ class ConverterSaildrones(Converter):
         """
 
         if lock is None:
-            warnings.warn("No lock provided. This might lead to concurrency or segmentation fault errors.")
+            warnings.warn(
+                "No lock provided. This might lead to concurrency or segmentation fault errors."
+            )
 
         results = []
         for fname in flist:
@@ -91,8 +90,8 @@ class ConverterSaildrones(Converter):
 
         return ddf
 
-#------------------------------------------------------------------------------#
-## Read file to convert into a pandas dataframe
+    # ------------------------------------------------------------------------------#
+    ## Read file to convert into a pandas dataframe
     @dask.delayed(nout=2)
     def read_to_df(self, filename=None, lock=None):
         """Read file into a pandas dataframe
@@ -107,7 +106,9 @@ class ConverterSaildrones(Converter):
         """
 
         if lock is None:
-            warnings.warn("No lock provided. This might lead to concurrency or segmentation fault errors.")
+            warnings.warn(
+                "No lock provided. This might lead to concurrency or segmentation fault errors."
+            )
 
         if filename is None:
             raise ValueError("No filename provided for Saildrone database.")
@@ -117,17 +118,19 @@ class ConverterSaildrones(Converter):
 
         # Hold lock for the entire NetCDF operation to prevent race conditions
         with lock:
-            try:          
+            try:
                 ds = xr.open_dataset(input_fname, engine="netcdf4", cache=False)
                 try:
-                    invars = list(set(db_params.params["Saildrones"]) & set(ds.data_vars))
+                    invars = list(
+                        set(db_params.params["Saildrones"]) & set(ds.data_vars)
+                    )
                     data = {var: ds[var].values for var in invars}
                     df = pd.DataFrame(data)
-                    wmo_id = ds.attrs["wmo_id"] # use wmo_id as a PLATFORM_NUMBER
+                    wmo_id = ds.attrs["wmo_id"]  # use wmo_id as a PLATFORM_NUMBER
                     mission_start_year = pd.to_datetime(ds.time.min().item()).year
-                finally: # Ensure dataset is always closed
+                finally:  # Ensure dataset is always closed
                     ds.close()
-                    
+
             except Exception as e:
                 print(f"Error reading file {input_fname}: {e}")
                 raise
@@ -144,12 +147,12 @@ class ConverterSaildrones(Converter):
 
         return df, invars
 
-#------------------------------------------------------------------------------#
-## Process large dataframe in chunks
+    # ------------------------------------------------------------------------------#
+    ## Process large dataframe in chunks
     @dask.delayed(nout=1)
     def process_df_chunked(self, df, invars, rows_per_chunk=50000):
         """Process a large dataframe in chunks to manage memory
-        
+
         Arguments:
         df     -- pandas dataframe as generated from .nc file
         invars -- list of variables in df
@@ -157,12 +160,12 @@ class ConverterSaildrones(Converter):
         Returns:
         df    -- pandas dataframe with standardized schema
         """
-        
+
         # check if we need to chunk this dataframe
         if len(df) > rows_per_chunk:
             chunk_size = rows_per_chunk
-            chunks = [df[i:i + chunk_size] for i in range(0, len(df), chunk_size)]
-            
+            chunks = [df[i : i + chunk_size] for i in range(0, len(df), chunk_size)]
+
             processed_chunks = [self.process_df(chunk, invars) for chunk in chunks]
 
             # combine all processed chunks
@@ -171,8 +174,8 @@ class ConverterSaildrones(Converter):
         else:
             return self.process_df(df, invars)
 
-#------------------------------------------------------------------------------#
-## Process pandas dataframe to standardize it to CrocoLake schema
+    # ------------------------------------------------------------------------------#
+    ## Process pandas dataframe to standardize it to CrocoLake schema
     def process_df(self, df, invars):
         """Process pandas dataframe to standardize it to CrocoLake schema
 
@@ -183,7 +186,7 @@ class ConverterSaildrones(Converter):
         Returns:
         df    -- pandas dataframe with standardized schema
         """
-        
+
         # Assign depth column
         df = self.assign_depths(df)
 
@@ -200,7 +203,11 @@ class ConverterSaildrones(Converter):
             existing = [v for v in sensor_vars if v in df.columns]
             if len(existing) > 1:
                 df[croco_var] = df[existing].bfill(axis=1).iloc[:, 0]
-                df.drop(columns=[col for col in existing if col != croco_var], inplace=True, errors='ignore')
+                df.drop(
+                    columns=[col for col in existing if col != croco_var],
+                    inplace=True,
+                    errors="ignore",
+                )
 
         # make df consistent with CrocoLake schema
         df = self.standardize_data(df)
@@ -214,8 +221,8 @@ class ConverterSaildrones(Converter):
 
         return df
 
-#------------------------------------------------------------------------------#
-## Assign depths to variables
+    # ------------------------------------------------------------------------------#
+    ## Assign depths to variables
     def assign_depths(self, df):
         """Assign depths to variables based on known sensor installation depths"""
 
@@ -228,26 +235,24 @@ class ConverterSaildrones(Converter):
             return pd.DataFrame(columns=id_vars + ["depth"])
 
         df_long = df.melt(
-            id_vars=id_vars, 
-            value_vars=value_vars, 
-            var_name='variable', 
-            value_name='value'
+            id_vars=id_vars,
+            value_vars=value_vars,
+            var_name="variable",
+            value_name="value",
         )
 
-        df_long.dropna(subset=['value'], inplace=True)
-        df_long['depth'] = df_long['variable'].map(depth_map)
+        df_long.dropna(subset=["value"], inplace=True)
+        df_long["depth"] = df_long["variable"].map(depth_map)
 
         df_pivoted = df_long.pivot_table(
-            index=id_vars + ['depth'], 
-            columns='variable', 
-            values='value'
+            index=id_vars + ["depth"], columns="variable", values="value"
         ).reset_index()
-        
+
         df_pivoted.columns.name = None
         return df_pivoted
 
-#------------------------------------------------------------------------------#
-## Convert parquet schema to xarray
+    # ------------------------------------------------------------------------------#
+    ## Convert parquet schema to xarray
     def standardize_data(self, df):
         """Standardize xarray dataset to schema consistent across databases
 
@@ -267,19 +272,19 @@ class ConverterSaildrones(Converter):
         df = super().standardize_data(df)
 
         # add QC flag = 1 for some variables that exist in the dataframe
-        df = super().add_qc_flags(df, ["TEMP","PSAL","PRES"], 1)
+        df = super().add_qc_flags(df, ["TEMP", "PSAL", "PRES"], 1)
 
         df = df[sorted(df.columns.tolist())]
 
         return df
 
-#------------------------------------------------------------------------------#
-## Convert file
+    # ------------------------------------------------------------------------------#
+    ## Convert file
     def convert(self, filenames=None, filepath=None):
-        """Override convert to handle single file to compute delayed operations, 
+        """Override convert to handle single file to compute delayed operations,
         and delegate to base class for multiple files.
         """
-        
+
         if filenames is None:
             guess_path = Path(filepath or self.input_path)
             filenames = [p.name for p in guess_path.iterdir()]
@@ -296,7 +301,7 @@ class ConverterSaildrones(Converter):
             df = dask.compute(processed_delayed)[0]
             ddf = dd.from_pandas(df, npartitions=1)
             self.call_guess_schema = True
-            
+
             if self.add_derived_vars:
                 print("Adding derived variables")
                 ddf = self.compute_derived_variables(ddf)
@@ -307,8 +312,9 @@ class ConverterSaildrones(Converter):
             ddf = self.reorder_columns(ddf)
             ddf = ddf.drop_duplicates()
             self.to_parquet(ddf)
-        else: # Multiple files, delegate to base class for Dask processing
+        else:  # Multiple files, delegate to base class for Dask processing
             super().convert(filenames=filenames, filepath=filepath)
+
 
 ##########################################################################
 if __name__ == "__main__":

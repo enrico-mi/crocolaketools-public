@@ -22,10 +22,11 @@ import pyarrow.parquet as pq
 import xarray as xr
 from crocolaketools import db_params
 from crocolaketools.converter.converter import Converter
+
 ##########################################################################
 
-class ConverterOleanderXBT(Converter):
 
+class ConverterOleanderXBT(Converter):
     """class ConverterOleanderXBT: methods to generate parquet schemas for
     OleanderXBT netCDF files
 
@@ -37,12 +38,12 @@ class ConverterOleanderXBT(Converter):
 
     def __init__(self, config=None, db_type=None):
 
-        if config is not None and not config['db'] == "OleanderXBT":
+        if config is not None and not config["db"] == "OleanderXBT":
             raise ValueError("Database must be OleanderXBT.")
-        elif ((config is None) and (db_type is not None)):
+        elif (config is None) and (db_type is not None):
             config = {
-                'db': 'OleanderXBT',
-                'db_type': db_type.upper(),
+                "db": "OleanderXBT",
+                "db_type": db_type.upper(),
             }
 
         Converter.__init__(self, config)
@@ -51,8 +52,8 @@ class ConverterOleanderXBT(Converter):
     # Methods                                                            #
     # ------------------------------------------------------------------ #
 
-#------------------------------------------------------------------------------#
-## Read netcdf files and convert them to dask dataframe
+    # ------------------------------------------------------------------------------#
+    ## Read netcdf files and convert them to dask dataframe
     def read_to_ddf(self, flist=None, lock=None):
         """Read list of netCDF files and generate list of delayed objects with
         processed data
@@ -66,7 +67,9 @@ class ConverterOleanderXBT(Converter):
         """
 
         if lock is None:
-            warnings.warn("No lock provided. This might lead to concurrency or segmentation fault errors.")
+            warnings.warn(
+                "No lock provided. This might lead to concurrency or segmentation fault errors."
+            )
 
         results = []
         for fname in flist:
@@ -84,8 +87,8 @@ class ConverterOleanderXBT(Converter):
 
         return ddf
 
-#------------------------------------------------------------------------------#
-## Read file to convert into a pandas dataframe
+    # ------------------------------------------------------------------------------#
+    ## Read file to convert into a pandas dataframe
     @dask.delayed(nout=2)
     def read_to_df(self, filename=None, lock=None):
         """Read file into a pandas dataframe
@@ -100,7 +103,9 @@ class ConverterOleanderXBT(Converter):
         """
 
         if lock is None:
-            warnings.warn("No lock provided. This might lead to concurrency or segmentation fault errors.")
+            warnings.warn(
+                "No lock provided. This might lead to concurrency or segmentation fault errors."
+            )
 
         if filename is None:
             raise ValueError("No filename provided for OleanderXBT database.")
@@ -110,27 +115,27 @@ class ConverterOleanderXBT(Converter):
 
         lock.acquire(timeout=600)
         try:
-            with xr.open_dataset(input_fname,cache=True,chunks=None,engine="netcdf4") as ds:
+            with xr.open_dataset(
+                input_fname, cache=True, chunks=None, engine="netcdf4"
+            ) as ds:
                 ds_vars = list(ds.data_vars) + list(ds.coords)
                 invars = list(set(db_params.params["OleanderXBT"]) & set(ds_vars))
                 df = ds[invars].to_dataframe()
-                df["date_update"] = pd.to_datetime(
-                    ds.attrs["date_created"]
-                )
+                df["date_update"] = pd.to_datetime(ds.attrs["date_created"])
 
         except Exception as e:
             print(f"Error reading file {input_fname}: {e}")
             raise
 
-        finally: # always release lock in case of error in try block
+        finally:  # always release lock in case of error in try block
             lock.release()
 
         return df, invars
 
-#------------------------------------------------------------------------------#
-## Process pandas dataframe to standardize it to CrocoLake schema
+    # ------------------------------------------------------------------------------#
+    ## Process pandas dataframe to standardize it to CrocoLake schema
     @dask.delayed(nout=1)
-    def process_df(self,df,invars):
+    def process_df(self, df, invars):
         """Process pandas dataframe to standardize it to CrocoLake schema
 
         Arguments:
@@ -147,13 +152,13 @@ class ConverterOleanderXBT(Converter):
         df = self.standardize_data(df)
 
         # remove rows with NAs TEMP
-        df = super().remove_all_NAs(df,["TEMP"])
+        df = super().remove_all_NAs(df, ["TEMP"])
 
         return df
 
-#------------------------------------------------------------------------------#
-## Convert parquet schema to xarray
-    def standardize_data(self,df):
+    # ------------------------------------------------------------------------------#
+    ## Convert parquet schema to xarray
+    def standardize_data(self, df):
         """Standardize xarray dataset to schema consistent across databases
 
         Argument:
@@ -178,6 +183,7 @@ class ConverterOleanderXBT(Converter):
         df = df[sorted(df.columns.tolist())]
 
         return df
+
 
 ##########################################################################
 if __name__ == "__main__":

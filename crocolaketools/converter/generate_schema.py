@@ -20,10 +20,11 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import xarray as xr
 from crocolaketools import db_params
+
 ##########################################################################
 
-class generateSchema():
 
+class generateSchema:
     """class generateSchema: methods to generate parquet schemas for different
     databases and different versions
     """
@@ -46,12 +47,12 @@ class generateSchema():
             self.outdir = Path(outdir)
         print("Schema(s) will be stored at " + str(self.outdir))
 
-        if isinstance(db,str):
+        if isinstance(db, str):
             db = db.upper()
-        if db not in ["PHY","BGC",None]:
+        if db not in ["PHY", "BGC", None]:
             raise ValueError("db must be PHY, BGC or None.")
         elif db is None:
-            self.db = ["PHY","BGC"]
+            self.db = ["PHY", "BGC"]
         else:
             self.db = [db]
 
@@ -64,21 +65,18 @@ class generateSchema():
     # Methods                                                            #
     # ------------------------------------------------------------------ #
 
-#------------------------------------------------------------------------------#
-## Save schema to file
+    # ------------------------------------------------------------------------------#
+    ## Save schema to file
     def save_schema(self):
 
         if self.schema is None:
             raise ValueError("schema is None -- did you generate it?")
 
-        self.outdir.mkdir(parents = True, exist_ok = True)
+        self.outdir.mkdir(parents=True, exist_ok=True)
 
         self.schema_fname = self.outdir / self.schema_name
 
-        pq.write_metadata(
-            self.schema,
-            self.schema_fname
-        )
+        pq.write_metadata(self.schema, self.schema_fname)
 
         # human-readable companion
         self.schema_json_fname = self.schema_fname.with_name(self.schema_name + ".json")
@@ -90,37 +88,38 @@ class generateSchema():
         print("Schema(s) stored at " + str(self.schema_fname))
         print("Schema(s) companion stored at " + str(self.schema_json_fname))
 
-#------------------------------------------------------------------------------#
-## Generate schema
-    def generate_schema(self,db):
+    # ------------------------------------------------------------------------------#
+    ## Generate schema
+    def generate_schema(self, db):
 
-        params_schema = db_params.params["Argo"+db].copy()
+        params_schema = db_params.params["Argo" + db].copy()
 
         fields = []
         for p in params_schema:
 
-            if p in ['PLATFORM_NUMBER','N_PROF','N_LEVELS','CYCLE_NUMBER']:
-                f = pa.field( p, pa.int64() )
+            if p in ["PLATFORM_NUMBER", "N_PROF", "N_LEVELS", "CYCLE_NUMBER"]:
+                f = pa.field(p, pa.int64())
 
-            elif  '_QC' in p:
-                f = pa.field( p, pa.uint8() )
+            elif "_QC" in p:
+                f = pa.field(p, pa.uint8())
 
-            elif p in ['LATITUDE','LONGITUDE']:
-                f = pa.field( p, pa.float64() )
+            elif p in ["LATITUDE", "LONGITUDE"]:
+                f = pa.field(p, pa.float64())
 
-            elif p in ['JULD','DATE_UPDATE']:
-                f = pa.field( p, pa.from_numpy_dtype(np.dtype('datetime64[ns]') ) )
+            elif p in ["JULD", "DATE_UPDATE"]:
+                f = pa.field(p, pa.from_numpy_dtype(np.dtype("datetime64[ns]")))
 
-            elif (p=='DIRECTION') or ('DATA_MODE' in p):
-                f = pa.field( p, pa.string() )
+            elif (p == "DIRECTION") or ("DATA_MODE" in p):
+                f = pa.field(p, pa.string())
 
             else:
-                f = pa.field( p, pa.float32() )
+                f = pa.field(p, pa.float32())
 
             fields.append(f)
 
-        self.schema = pa.schema( fields )
+        self.schema = pa.schema(fields)
         self.schema_name = "Argo" + db + "_schema.metadata"
+
 
 ##########################################################################
 

@@ -16,6 +16,7 @@ from datetime import datetime
 import argparse
 import glob
 import pandas as pd
+
 # ignore pandas "educational" performance warnings
 simplefilter(action="ignore", category=pd.errors.PerformanceWarning)
 from dask.distributed import Client, Lock
@@ -23,28 +24,32 @@ from crocolaketools.config import config_paths as cfgp
 from crocolaketools.converter.converterSprayGliders import ConverterSprayGliders
 
 import functools
+
 print = functools.partial(print, flush=True)
 ##########################################################################
 
-def _convert_db_type(db_type, client, spray_path, outdir_pqt, fname_pq, use_config_file):
+
+def _convert_db_type(
+    db_type, client, spray_path, outdir_pqt, fname_pq, use_config_file
+):
     """Convert one database type (PHY or BGC). Returns the active client."""
 
     if not use_config_file:
         print("Using user-defined configuration")
         config = {
-            'db': 'SprayGliders',
-            'db_type': db_type,
-            'input_path': spray_path,
-            'outdir_pq': outdir_pqt,
-            'outdir_schema': './schemas/SprayGliders/',
-            'fname_pq': fname_pq,
-            'add_derived_vars': True,
-            'overwrite': False,
-            'tmp_path': './tmp_spray/',
+            "db": "SprayGliders",
+            "db_type": db_type,
+            "input_path": spray_path,
+            "outdir_pq": outdir_pqt,
+            "outdir_schema": "./schemas/SprayGliders/",
+            "fname_pq": fname_pq,
+            "add_derived_vars": True,
+            "overwrite": False,
+            "tmp_path": "./tmp_spray/",
         }
         converter = ConverterSprayGliders(config)
 
-    else: # reads from file
+    else:  # reads from file
         print("Using configuration from datasets.yaml")
         converter = ConverterSprayGliders(db_type=db_type.lower())
 
@@ -52,9 +57,7 @@ def _convert_db_type(db_type, client, spray_path, outdir_pqt, fname_pq, use_conf
     tmp_existed = converter.tmp_path.exists()
     try:
         print("Creating temporary files...")
-        converter.prepare_data(
-            lock=Lock()
-        )
+        converter.prepare_data(lock=Lock())
 
         print("Temporary files created.")
 
@@ -91,7 +94,10 @@ def _convert_db_type(db_type, client, spray_path, outdir_pqt, fname_pq, use_conf
 
     return client
 
-def spray2parquet(spray_path=None, outdir_pqt=None, fname_pq=None, use_config_file=None, db_type=None):
+
+def spray2parquet(
+    spray_path=None, outdir_pqt=None, fname_pq=None, use_config_file=None, db_type=None
+):
     """Convert Spray Gliders to parquet.
 
     db_type  --  "PHY" or "BGC" to convert only that type; None converts PHY,
@@ -111,14 +117,31 @@ def spray2parquet(spray_path=None, outdir_pqt=None, fname_pq=None, use_config_fi
 
     return
 
-#------------------------------------------------------------------------------#
-def main():
-    parser = argparse.ArgumentParser(description='Script to convert Spray Gliders database to parquet')
-    parser.add_argument('-i', help="Path to Spray Gliders data", required=False)
-    parser.add_argument('-o', help="Destination path for parquet format database", required=False)
-    parser.add_argument("-f", help="Basename for output files", required=False, default="1200_PHY_SPRAY-DEV.parquet")
-    parser.add_argument('-d', '--db-type', type=str.upper, choices=["PHY", "BGC"], help="Convert only this type (PHY or BGC); default: PHY, then BGC", required=False, default=None)
 
+# ------------------------------------------------------------------------------#
+def main():
+    parser = argparse.ArgumentParser(
+        description="Script to convert Spray Gliders database to parquet"
+    )
+    parser.add_argument("-i", help="Path to Spray Gliders data", required=False)
+    parser.add_argument(
+        "-o", help="Destination path for parquet format database", required=False
+    )
+    parser.add_argument(
+        "-f",
+        help="Basename for output files",
+        required=False,
+        default="1200_PHY_SPRAY-DEV.parquet",
+    )
+    parser.add_argument(
+        "-d",
+        "--db-type",
+        type=str.upper,
+        choices=["PHY", "BGC"],
+        help="Convert only this type (PHY or BGC); default: PHY, then BGC",
+        required=False,
+        default=None,
+    )
 
     cfgp.add_config_argument(parser)
     cfgp.add_config_dir_argument(parser)
@@ -128,7 +151,8 @@ def main():
     # paths come from datasets.yaml unless -i is given
     use_config = cfgp.paths_from_config(parser, args, "-i", ["-o"])
 
-    spray2parquet(args.i,args.o,args.f,use_config,args.db_type)
+    spray2parquet(args.i, args.o, args.f, use_config, args.db_type)
+
 
 ##########################################################################
 if __name__ == "__main__":

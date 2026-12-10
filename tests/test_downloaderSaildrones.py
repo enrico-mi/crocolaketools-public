@@ -13,15 +13,21 @@ from unittest.mock import patch
 from urllib.parse import urlparse
 import pytest
 
-from crocolaketools.downloader.downloaderSaildrones import DownloaderSaildrones, SAILDRONES_URLS
+from crocolaketools.downloader.downloaderSaildrones import (
+    DownloaderSaildrones,
+    SAILDRONES_URLS,
+)
 from crocolaketools.downloader.downloader import Downloader
+
 ##########################################################################
+
 
 # Mock the base init to bypass config/yaml loading during testing
 @pytest.fixture(autouse=True)
 def mock_base_init():
-    with patch.object(Downloader, '__init__', lambda self, config: None):
+    with patch.object(Downloader, "__init__", lambda self, config: None):
         yield
+
 
 class TestDownloaderSaildronesInit:
     """Tests for DownloaderSaildrones class inheritance and init method"""
@@ -48,12 +54,14 @@ class TestSaildronesDownloadMethod:
 
         url = SAILDRONES_URLS[0]
         zip_fname = Path(urlparse(url).path).name
-        nc_fname = zip_fname.replace('.nc_.zip', '.nc')
+        nc_fname = zip_fname.replace(".nc_.zip", ".nc")
 
         # stage the extracted .nc, which is what the skip check actually tests
         (tmp_path / nc_fname).touch()
 
-        with patch("crocolaketools.downloader.downloaderSaildrones.SAILDRONES_URLS", [url]):
+        with patch(
+            "crocolaketools.downloader.downloaderSaildrones.SAILDRONES_URLS", [url]
+        ):
             dl.saildrones_download()
 
         expected_zip = tmp_path / zip_fname
@@ -63,23 +71,27 @@ class TestSaildronesDownloadMethod:
         # broad `except Exception` and let the test pass over a failed run
         mock_unzip.assert_called_once_with(expected_zip)
 
-        
     @patch.object(DownloaderSaildrones, "unzip_file")
     @patch.object(DownloaderSaildrones, "_download_file")
-    def test_saildrones_download_skip_existing(self, mock_download, mock_unzip, tmp_path):
+    def test_saildrones_download_skip_existing(
+        self, mock_download, mock_unzip, tmp_path
+    ):
         """An already-extracted .nc is skipped when overwrite=False."""
         dl = DownloaderSaildrones()
         dl.input_path = tmp_path
         dl.overwrite = False
 
         url = SAILDRONES_URLS[0]
-        (tmp_path / Path(urlparse(url).path).name.replace('.nc_.zip', '.nc')).touch()
+        (tmp_path / Path(urlparse(url).path).name.replace(".nc_.zip", ".nc")).touch()
 
-        with patch("crocolaketools.downloader.downloaderSaildrones.SAILDRONES_URLS", [url]):
+        with patch(
+            "crocolaketools.downloader.downloaderSaildrones.SAILDRONES_URLS", [url]
+        ):
             dl.saildrones_download()
 
         mock_download.assert_not_called()
         mock_unzip.assert_not_called()
+
 
 ##########################################################################
 

@@ -21,9 +21,10 @@ from crocolaketools.downloader.downloaderIOOSGliders import (
     DownloaderIOOSGliders,
 )
 from crocolaketools.downloader.downloaderERDDAP import DownloaderERDDAP
+
 ##########################################################################
 
-DUMMY_CONFIG = {'db': 'IOOS_GLIDERS', 'db_type': 'PHY'}
+DUMMY_CONFIG = {"db": "IOOS_GLIDERS", "db_type": "PHY"}
 
 
 class TestDownloaderIOOSGlidersInit:
@@ -37,8 +38,8 @@ class TestDownloaderIOOSGlidersInit:
             mock_super.return_value = None
             DownloaderIOOSGliders()
             cfg = mock_super.call_args[0][0]
-            assert cfg['db'] == 'IOOS_GLIDERS'
-            assert cfg['db_type'] == 'PHY'
+            assert cfg["db"] == "IOOS_GLIDERS"
+            assert cfg["db_type"] == "PHY"
 
     def test_sync_defaults_false(self, mock_base_downloader):
         """sync defaults to False."""
@@ -75,7 +76,9 @@ class TestDownloaderIOOSGlidersInit:
 
     def test_gated_parallel_download_from_config(self, mock_base_downloader):
         """gated_parallel_download takes the value from config."""
-        d = DownloaderIOOSGliders(config=dict(DUMMY_CONFIG, gated_parallel_download=False))
+        d = DownloaderIOOSGliders(
+            config=dict(DUMMY_CONFIG, gated_parallel_download=False)
+        )
         assert d.gated_parallel_download is False
 
 
@@ -123,10 +126,19 @@ class TestGetDatasetUrl:
         d._erddap = MagicMock()
 
         # simulate a PHY-only dataset
-        available = {"latitude", "longitude", "pressure", "time",
-                     "temperature", "salinity", "trajectory", "profile_id"}
-        with patch.object(DownloaderIOOSGliders, "get_dataset_variables",
-                          return_value=available):
+        available = {
+            "latitude",
+            "longitude",
+            "pressure",
+            "time",
+            "temperature",
+            "salinity",
+            "trajectory",
+            "profile_id",
+        }
+        with patch.object(
+            DownloaderIOOSGliders, "get_dataset_variables", return_value=available
+        ):
             d.get_dataset_url("ru29-delayed")
 
         requested = d._erddap.variables
@@ -141,8 +153,9 @@ class TestGetDatasetUrl:
         d.response_format = "parquet"
         d._erddap = MagicMock()
 
-        with patch.object(DownloaderIOOSGliders, "get_dataset_variables",
-                          return_value=set()):
+        with patch.object(
+            DownloaderIOOSGliders, "get_dataset_variables", return_value=set()
+        ):
             d.get_dataset_url("ru29-delayed")
 
         assert d._erddap.variables == GLIDER_VARIABLES
@@ -152,8 +165,9 @@ class TestGetDatasetUrl:
         d = DownloaderIOOSGliders(config=dict(DUMMY_CONFIG))
         d.response_format = "parquet"
         d._erddap = MagicMock()
-        with patch.object(DownloaderIOOSGliders, "get_dataset_variables",
-                          return_value=set()):
+        with patch.object(
+            DownloaderIOOSGliders, "get_dataset_variables", return_value=set()
+        ):
             d.get_dataset_url("ru29-delayed")
         assert d._erddap.get_download_url.call_args[1]["constraints"] == {}
 
@@ -162,8 +176,9 @@ class TestGetDatasetUrl:
         d = DownloaderIOOSGliders(config=dict(DUMMY_CONFIG))
         d.response_format = "parquet"
         d._erddap = MagicMock()
-        with patch.object(DownloaderIOOSGliders, "get_dataset_variables",
-                          return_value=set()):
+        with patch.object(
+            DownloaderIOOSGliders, "get_dataset_variables", return_value=set()
+        ):
             d.get_dataset_url(
                 "ru29-delayed",
                 time_start=datetime(2021, 6, 1, 12, 0, 0),
@@ -193,7 +208,9 @@ class TestBuildDownloadQueue:
         d.input_path = tmp_path
         d.overwrite = False
         (tmp_path / "a-delayed.parquet").write_bytes(b"data")
-        to_dl, current, no_ts, bounds = d._build_download_queue(["a-delayed", "b-delayed"])
+        to_dl, current, no_ts, bounds = d._build_download_queue(
+            ["a-delayed", "b-delayed"]
+        )
         assert to_dl == ["b-delayed"]
         assert current == 1
 
@@ -203,10 +220,18 @@ class TestBuildDownloadQueue:
         d.input_path = tmp_path
         d.overwrite = False
         (tmp_path / "a-delayed.parquet").write_bytes(b"data")
-        with patch.object(DownloaderIOOSGliders, "get_server_timestamp",
-                          return_value=datetime(2030, 1, 1, tzinfo=timezone.utc)), \
-             patch.object(DownloaderIOOSGliders, "_local_timestamp",
-                          return_value=datetime(2020, 1, 1, tzinfo=timezone.utc)):
+        with (
+            patch.object(
+                DownloaderIOOSGliders,
+                "get_server_timestamp",
+                return_value=datetime(2030, 1, 1, tzinfo=timezone.utc),
+            ),
+            patch.object(
+                DownloaderIOOSGliders,
+                "_local_timestamp",
+                return_value=datetime(2020, 1, 1, tzinfo=timezone.utc),
+            ),
+        ):
             to_dl, current, no_ts, bounds = d._build_download_queue(["a-delayed"])
         assert to_dl == ["a-delayed"]
 
@@ -216,10 +241,18 @@ class TestBuildDownloadQueue:
         d.input_path = tmp_path
         d.overwrite = False
         (tmp_path / "a-delayed.parquet").write_bytes(b"data")
-        with patch.object(DownloaderIOOSGliders, "get_server_timestamp",
-                          return_value=datetime(2020, 1, 1, tzinfo=timezone.utc)), \
-             patch.object(DownloaderIOOSGliders, "_local_timestamp",
-                          return_value=datetime(2030, 1, 1, tzinfo=timezone.utc)):
+        with (
+            patch.object(
+                DownloaderIOOSGliders,
+                "get_server_timestamp",
+                return_value=datetime(2020, 1, 1, tzinfo=timezone.utc),
+            ),
+            patch.object(
+                DownloaderIOOSGliders,
+                "_local_timestamp",
+                return_value=datetime(2030, 1, 1, tzinfo=timezone.utc),
+            ),
+        ):
             to_dl, current, no_ts, bounds = d._build_download_queue(["a-delayed"])
         assert to_dl == []
         assert current == 1
@@ -230,8 +263,9 @@ class TestBuildDownloadQueue:
         d.input_path = tmp_path
         d.overwrite = False
         (tmp_path / "a-delayed.parquet").write_bytes(b"data")
-        with patch.object(DownloaderIOOSGliders, "get_server_timestamp",
-                          return_value=None):
+        with patch.object(
+            DownloaderIOOSGliders, "get_server_timestamp", return_value=None
+        ):
             to_dl, current, no_ts, bounds = d._build_download_queue(["a-delayed"])
         assert to_dl == []
         assert no_ts == 1
@@ -254,10 +288,15 @@ class TestDownload:
         d.input_path = tmp_path
         d.dryrun = True
         ids = ["a-delayed", "b-delayed"]
-        with patch.object(DownloaderIOOSGliders, "list_dataset_ids", return_value=ids), \
-             patch.object(DownloaderIOOSGliders, "_build_download_queue",
-                          return_value=(ids, 0, 0, 0)), \
-             patch.object(DownloaderIOOSGliders, "_download_one") as mock_one:
+        with (
+            patch.object(DownloaderIOOSGliders, "list_dataset_ids", return_value=ids),
+            patch.object(
+                DownloaderIOOSGliders,
+                "_build_download_queue",
+                return_value=(ids, 0, 0, 0),
+            ),
+            patch.object(DownloaderIOOSGliders, "_download_one") as mock_one,
+        ):
             completed, failed = d.download()
         mock_one.assert_not_called()
         assert completed == 2
@@ -272,10 +311,15 @@ class TestDownload:
         def one(dataset_id, local_path):
             return dataset_id != "b-delayed"
 
-        with patch.object(DownloaderIOOSGliders, "list_dataset_ids", return_value=ids), \
-             patch.object(DownloaderIOOSGliders, "_build_download_queue",
-                          return_value=(ids, 0, 0, 0)), \
-             patch.object(DownloaderIOOSGliders, "_download_one", side_effect=one):
+        with (
+            patch.object(DownloaderIOOSGliders, "list_dataset_ids", return_value=ids),
+            patch.object(
+                DownloaderIOOSGliders,
+                "_build_download_queue",
+                return_value=(ids, 0, 0, 0),
+            ),
+            patch.object(DownloaderIOOSGliders, "_download_one", side_effect=one),
+        ):
             completed, failed = d.download()
         assert completed == 2
         assert failed == 1
@@ -290,7 +334,9 @@ class TestGatedParallelDownload:
         from crocolaketools.downloader import downloaderERDDAP as mod
 
         for flag, expected_name in ((True, "FirstByteGate"), (False, "NoOpGate")):
-            d = DownloaderIOOSGliders(config=dict(DUMMY_CONFIG, gated_parallel_download=flag))
+            d = DownloaderIOOSGliders(
+                config=dict(DUMMY_CONFIG, gated_parallel_download=flag)
+            )
             d.num_threads = 1
             d.input_path = tmp_path
             local_path = str(tmp_path / "a-delayed.parquet")
@@ -307,18 +353,22 @@ class TestGatedParallelDownload:
                 calls.append("NoOpGate")
                 return real_noop_gate(*a, **kw)
 
-            with patch.object(d, "_safe_get_url", return_value="http://example.com/data"), \
-                 patch.object(d, "_download_file_with_retry"), \
-                 patch.object(d, "_merge_chunks", return_value=True), \
-                 patch.object(mod, "FirstByteGate", side_effect=_track_first_byte), \
-                 patch.object(mod, "NoOpGate", side_effect=_track_noop):
+            with (
+                patch.object(
+                    d, "_safe_get_url", return_value="http://example.com/data"
+                ),
+                patch.object(d, "_download_file_with_retry"),
+                patch.object(d, "_merge_chunks", return_value=True),
+                patch.object(mod, "FirstByteGate", side_effect=_track_first_byte),
+                patch.object(mod, "NoOpGate", side_effect=_track_noop),
+            ):
                 d._download_chunks_parallel(
                     "a-delayed", [(0, 1)], str(tmp_path / "chunks"), local_path
                 )
 
-            assert calls == [expected_name], (
-                f"gated_parallel_download={flag} should construct {expected_name}, got {calls}"
-            )
+            assert calls == [
+                expected_name
+            ], f"gated_parallel_download={flag} should construct {expected_name}, got {calls}"
 
     def test_noop_gate_never_blocks(self):
         """NoOpGate.wait() returns immediately and make_callback() is harmless to call."""
@@ -353,8 +403,6 @@ class TestGatedParallelDownload:
         assert released.is_set(), "gate.wait() should unblock after callback fires"
 
 
-
-
 class TestConstraints:
     """Tests for datasets.yaml constraint support in DownloaderERDDAP."""
 
@@ -367,81 +415,119 @@ class TestConstraints:
 
     def test_time_constraints_read_from_config(self, mock_base_downloader):
         """time>= and time<= are parsed out of the constraints block."""
-        d = DownloaderIOOSGliders(config=dict(DUMMY_CONFIG, constraints={
-            "time>=": "2015-01-01T00:00:00Z",
-            "time<=": "2026-01-01T00:00:00Z",
-        }))
+        d = DownloaderIOOSGliders(
+            config=dict(
+                DUMMY_CONFIG,
+                constraints={
+                    "time>=": "2015-01-01T00:00:00Z",
+                    "time<=": "2026-01-01T00:00:00Z",
+                },
+            )
+        )
         assert d.time_start == datetime(2015, 1, 1, tzinfo=timezone.utc)
-        assert d.time_end   == datetime(2026, 1, 1, tzinfo=timezone.utc)
+        assert d.time_end == datetime(2026, 1, 1, tzinfo=timezone.utc)
         assert d.extra_constraints == {}
 
     def test_spatial_constraints_in_extra(self, mock_base_downloader):
         """Spatial constraints land in extra_constraints."""
-        d = DownloaderIOOSGliders(config=dict(DUMMY_CONFIG, constraints={
-            "latitude>=":  -60.0,
-            "latitude<=":   60.0,
-            "longitude>=": -180.0,
-            "longitude<=":  180.0,
-        }))
+        d = DownloaderIOOSGliders(
+            config=dict(
+                DUMMY_CONFIG,
+                constraints={
+                    "latitude>=": -60.0,
+                    "latitude<=": 60.0,
+                    "longitude>=": -180.0,
+                    "longitude<=": 180.0,
+                },
+            )
+        )
         assert d.extra_constraints == {
-            "latitude>=":  -60.0,
-            "latitude<=":   60.0,
+            "latitude>=": -60.0,
+            "latitude<=": 60.0,
             "longitude>=": -180.0,
-            "longitude<=":  180.0,
+            "longitude<=": 180.0,
         }
 
     def test_mixed_constraints_split_correctly(self, mock_base_downloader):
         """time>=/time<= go to time_start/time_end; the rest go to extra_constraints."""
-        d = DownloaderIOOSGliders(config=dict(DUMMY_CONFIG, constraints={
-            "time>=":      "2020-01-01T00:00:00Z",
-            "latitude>=":  30.0,
-            "longitude<=": 10.0,
-        }))
+        d = DownloaderIOOSGliders(
+            config=dict(
+                DUMMY_CONFIG,
+                constraints={
+                    "time>=": "2020-01-01T00:00:00Z",
+                    "latitude>=": 30.0,
+                    "longitude<=": 10.0,
+                },
+            )
+        )
         assert d.time_start == datetime(2020, 1, 1, tzinfo=timezone.utc)
         assert d.time_end is None
         assert d.extra_constraints == {"latitude>=": 30.0, "longitude<=": 10.0}
 
     def test_extra_constraints_merged_into_url(self, mock_base_downloader):
         """extra_constraints are merged into the URL constraints dict."""
-        d = DownloaderIOOSGliders(config=dict(DUMMY_CONFIG, constraints={
-            "latitude>=": -60.0,
-            "latitude<=":  60.0,
-        }))
+        d = DownloaderIOOSGliders(
+            config=dict(
+                DUMMY_CONFIG,
+                constraints={
+                    "latitude>=": -60.0,
+                    "latitude<=": 60.0,
+                },
+            )
+        )
         d.response_format = "parquet"
         d._erddap = MagicMock()
-        with patch.object(DownloaderIOOSGliders, "get_dataset_variables",
-                          return_value=set()):
+        with patch.object(
+            DownloaderIOOSGliders, "get_dataset_variables", return_value=set()
+        ):
             d.get_dataset_url("ru29-delayed")
 
         called_constraints = d._erddap.get_download_url.call_args[1]["constraints"]
         assert called_constraints["latitude>="] == -60.0
-        assert called_constraints["latitude<="] ==  60.0
+        assert called_constraints["latitude<="] == 60.0
 
     def test_dataset_outside_time_window_skipped(self, tmp_path, mock_base_downloader):
         """_download_one returns True (skip, not failure) when dataset is outside window."""
-        d = DownloaderIOOSGliders(config=dict(DUMMY_CONFIG, constraints={
-            "time>=": "2025-01-01T00:00:00Z",
-            "time<=": "2026-01-01T00:00:00Z",
-        }))
+        d = DownloaderIOOSGliders(
+            config=dict(
+                DUMMY_CONFIG,
+                constraints={
+                    "time>=": "2025-01-01T00:00:00Z",
+                    "time<=": "2026-01-01T00:00:00Z",
+                },
+            )
+        )
         d.input_path = tmp_path
 
         # dataset range is entirely before the requested window
-        with patch.object(DownloaderIOOSGliders, "_get_dataset_time_range",
-                          return_value=(
-                              datetime(2010, 1, 1, tzinfo=timezone.utc),
-                              datetime(2012, 1, 1, tzinfo=timezone.utc),
-                          )), \
-             patch.object(DownloaderIOOSGliders, "_download_chunks_parallel") as mock_dl:
-            result = d._download_one("old-dataset-delayed", str(tmp_path / "out.parquet"))
+        with (
+            patch.object(
+                DownloaderIOOSGliders,
+                "_get_dataset_time_range",
+                return_value=(
+                    datetime(2010, 1, 1, tzinfo=timezone.utc),
+                    datetime(2012, 1, 1, tzinfo=timezone.utc),
+                ),
+            ),
+            patch.object(DownloaderIOOSGliders, "_download_chunks_parallel") as mock_dl,
+        ):
+            result = d._download_one(
+                "old-dataset-delayed", str(tmp_path / "out.parquet")
+            )
 
-        assert result is True          # skipped, not failed
-        mock_dl.assert_not_called()    # nothing was downloaded
+        assert result is True  # skipped, not failed
+        mock_dl.assert_not_called()  # nothing was downloaded
 
     def test_dataset_partially_in_window_clamped(self, tmp_path, mock_base_downloader):
         """_download_one clamps t_start/t_end to the requested window."""
-        d = DownloaderIOOSGliders(config=dict(DUMMY_CONFIG, constraints={
-            "time>=": "2021-06-01T00:00:00Z",
-        }))
+        d = DownloaderIOOSGliders(
+            config=dict(
+                DUMMY_CONFIG,
+                constraints={
+                    "time>=": "2021-06-01T00:00:00Z",
+                },
+            )
+        )
         d.input_path = tmp_path
 
         captured = {}
@@ -450,13 +536,21 @@ class TestConstraints:
             captured["windows"] = windows
             return True, False
 
-        with patch.object(DownloaderIOOSGliders, "_get_dataset_time_range",
-                          return_value=(
-                              datetime(2021, 1, 1, tzinfo=timezone.utc),
-                              datetime(2021, 12, 31, tzinfo=timezone.utc),
-                          )), \
-             patch.object(DownloaderIOOSGliders, "_download_chunks_parallel",
-                          side_effect=fake_chunks):
+        with (
+            patch.object(
+                DownloaderIOOSGliders,
+                "_get_dataset_time_range",
+                return_value=(
+                    datetime(2021, 1, 1, tzinfo=timezone.utc),
+                    datetime(2021, 12, 31, tzinfo=timezone.utc),
+                ),
+            ),
+            patch.object(
+                DownloaderIOOSGliders,
+                "_download_chunks_parallel",
+                side_effect=fake_chunks,
+            ),
+        ):
             d._download_one("partial-delayed", str(tmp_path / "out.parquet"))
 
         # first window must start at the clamped time_start, not the dataset start
@@ -467,15 +561,19 @@ class TestConstraints:
 # Fixtures
 ##########################################################################
 
+
 @pytest.fixture
 def mock_base_downloader():
     """Patch Downloader.__init__ and configure_logging so tests don't
     need datasets.yaml or write a log file."""
-    with patch(
-        "crocolaketools.downloader.downloaderERDDAP.Downloader.__init__",
-        return_value=None,
-    ), patch(
-        "crocolaketools.downloader.downloaderIOOSGliders.configure_logging",
+    with (
+        patch(
+            "crocolaketools.downloader.downloaderERDDAP.Downloader.__init__",
+            return_value=None,
+        ),
+        patch(
+            "crocolaketools.downloader.downloaderIOOSGliders.configure_logging",
+        ),
     ):
         yield
 

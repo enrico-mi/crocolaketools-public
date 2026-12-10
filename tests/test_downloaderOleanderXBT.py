@@ -19,6 +19,7 @@ from crocolaketools.downloader.downloaderOleanderXBT import (
     OLEANDER_BASE_URL,
     DownloaderURLList,
 )
+
 ##########################################################################
 
 DUMMY_URLS = [
@@ -53,6 +54,7 @@ class TestDownloaderURLListInit:
     def test_inherits_downloader(self):
         """DownloaderURLList is a subclass of Downloader."""
         from crocolaketools.downloader.downloader import Downloader
+
         assert issubclass(DownloaderURLList, Downloader)
 
     def test_default_config_is_oleanderxbt_phy(self, mock_base_downloader):
@@ -63,8 +65,8 @@ class TestDownloaderURLListInit:
             mock_super.return_value = None
             DownloaderURLList(urls=[])
             called_config = mock_super.call_args[0][0]
-            assert called_config['db'] == 'OleanderXBT'
-            assert called_config['db_type'] == 'PHY'
+            assert called_config["db"] == "OleanderXBT"
+            assert called_config["db_type"] == "PHY"
 
 
 class TestNcFilesExist:
@@ -104,16 +106,20 @@ class TestGetAvailableYears:
         mock_resp.text = fake_html
         mock_resp.raise_for_status = MagicMock()
 
-        with patch("crocolaketools.downloader.downloaderOleanderXBT.requests.get",
-                   return_value=mock_resp):
+        with patch(
+            "crocolaketools.downloader.downloaderOleanderXBT.requests.get",
+            return_value=mock_resp,
+        ):
             years = DownloaderURLList.get_available_years()
 
         assert years == [2021, 2022, 2023]
 
     def test_returns_empty_on_connection_error(self):
         """Returns empty list when server is unreachable."""
-        with patch("crocolaketools.downloader.downloaderOleanderXBT.requests.get",
-                   side_effect=requests.RequestException("down")):
+        with patch(
+            "crocolaketools.downloader.downloaderOleanderXBT.requests.get",
+            side_effect=requests.RequestException("down"),
+        ):
             years = DownloaderURLList.get_available_years()
         assert years == []
 
@@ -140,8 +146,9 @@ class TestDownload:
         # Create existing .nc file for 2022
         (tmp_path / "2022_data.nc").write_bytes(b"data")
 
-        with patch.object(DownloaderURLList, "download_parallel",
-                          return_value=(0, 0)) as mock_parallel:
+        with patch.object(
+            DownloaderURLList, "download_parallel", return_value=(0, 0)
+        ) as mock_parallel:
             d.download()
             # Only 2023 should be queued (2022 already has .nc files)
             args = mock_parallel.call_args[0][0]
@@ -153,9 +160,12 @@ class TestDownload:
         d = DownloaderURLList(urls=DUMMY_URLS)
         d.base_dir = tmp_path
 
-        with patch.object(DownloaderURLList, "download_parallel",
-                          return_value=(2, 0)) as mock_parallel, \
-             patch.object(DownloaderURLList, "unzip_file"):
+        with (
+            patch.object(
+                DownloaderURLList, "download_parallel", return_value=(2, 0)
+            ) as mock_parallel,
+            patch.object(DownloaderURLList, "unzip_file"),
+        ):
             completed, failed = d.download()
             assert mock_parallel.call_args[0][0] == [
                 (DUMMY_URLS[0], d.base_dir / "2022_xbt_nc.zip"),
@@ -167,21 +177,27 @@ class TestDownload:
         d = DownloaderURLList(urls=DUMMY_URLS, dryrun=True)
         d.base_dir = tmp_path
 
-        with patch.object(DownloaderURLList, "download_parallel",
-                          return_value=(2, 0)) as mock_parallel:
+        with patch.object(
+            DownloaderURLList, "download_parallel", return_value=(2, 0)
+        ) as mock_parallel:
             d.download()
             _, kwargs = mock_parallel.call_args
             assert kwargs.get("dryrun") is True
 
-    def test_overwrite_downloads_even_if_nc_exists(self, tmp_path, mock_base_downloader):
+    def test_overwrite_downloads_even_if_nc_exists(
+        self, tmp_path, mock_base_downloader
+    ):
         """All URLs are queued even if .nc files exist when overwrite=True."""
         d = DownloaderURLList(urls=DUMMY_URLS, overwrite=True)
         d.base_dir = tmp_path
         (tmp_path / "2022_data.nc").write_bytes(b"data")
 
-        with patch.object(DownloaderURLList, "download_parallel",
-                          return_value=(2, 0)) as mock_parallel, \
-             patch.object(DownloaderURLList, "unzip_file"):
+        with (
+            patch.object(
+                DownloaderURLList, "download_parallel", return_value=(2, 0)
+            ) as mock_parallel,
+            patch.object(DownloaderURLList, "unzip_file"),
+        ):
             d.download()
             args = mock_parallel.call_args[0][0]
             assert len(args) == 2
@@ -193,10 +209,11 @@ class TestDownload:
         zip_path = d.base_dir / "2022_xbt_nc.zip"
 
         # Simulate zip file appearing after download
-        with patch.object(DownloaderURLList, "download_parallel",
-                          return_value=(1, 0)), \
-             patch("pathlib.Path.is_file", return_value=True), \
-             patch.object(DownloaderURLList, "unzip_file") as mock_unzip:
+        with (
+            patch.object(DownloaderURLList, "download_parallel", return_value=(1, 0)),
+            patch("pathlib.Path.is_file", return_value=True),
+            patch.object(DownloaderURLList, "unzip_file") as mock_unzip,
+        ):
             d.download()
             mock_unzip.assert_called_once_with(zip_path)
 
@@ -205,15 +222,19 @@ class TestDownload:
 # Fixtures
 ##########################################################################
 
+
 @pytest.fixture
 def mock_base_downloader():
     """Patch Downloader.__init__ and configure_logging so tests don't need
     datasets.yaml or write log files to disk."""
-    with patch(
-        "crocolaketools.downloader.downloaderOleanderXBT.Downloader.__init__",
-        return_value=None,
-    ), patch(
-        "crocolaketools.downloader.downloaderOleanderXBT.configure_logging",
+    with (
+        patch(
+            "crocolaketools.downloader.downloaderOleanderXBT.Downloader.__init__",
+            return_value=None,
+        ),
+        patch(
+            "crocolaketools.downloader.downloaderOleanderXBT.configure_logging",
+        ),
     ):
         # input_path is set by Downloader.__init__ normally.
         # Since we mock it out, tests that need it set it manually: d.input_path = ...

@@ -15,16 +15,18 @@ from crocolaketools.downloader import argo_tools as at
 from crocolaketools.downloader.downloader import Downloader
 
 import pandas as pd
+
 # ignore pandas "educational" performance warnings
 from warnings import simplefilter
+
 simplefilter(action="ignore", category=pd.errors.PerformanceWarning)
 ##########################################################################
 
 #: Download processes per database when datasets.yaml does not say.
 DEFAULT_NUM_PROCS = 36
 
-class DownloaderArgoGDAC(Downloader):
 
+class DownloaderArgoGDAC(Downloader):
     """class DownloaderArgoGDAC: methods to generate mirror of Argo's GDAC
     profile files
 
@@ -41,7 +43,7 @@ class DownloaderArgoGDAC(Downloader):
     # Methods                                                            #
     # ------------------------------------------------------------------ #
 
-    def argo_download(self,gdac_path, outdir_nc, db_names, dryrun_flag, nproc=None):
+    def argo_download(self, gdac_path, outdir_nc, db_names, dryrun_flag, nproc=None):
         """Mirror the GDAC profile files for each requested database type.
 
         nproc -- download processes per database type
@@ -65,9 +67,9 @@ class DownloaderArgoGDAC(Downloader):
             elif nproc is not None:
                 db_nproc = nproc
             else:
-                db_nproc = cfgp.get_config_paths_db_dict(
-                    "ARGO-GDAC_" + db_name
-                ).get("num_procs", DEFAULT_NUM_PROCS)
+                db_nproc = cfgp.get_config_paths_db_dict("ARGO-GDAC_" + db_name).get(
+                    "num_procs", DEFAULT_NUM_PROCS
+                )
             print("Download processes for " + db_name + ": " + str(db_nproc))
 
             wmos, metadata, wmos_fp = at.argo_gdac(
@@ -80,13 +82,13 @@ class DownloaderArgoGDAC(Downloader):
                 overwrite_profiles=True,
                 NPROC=db_nproc,
                 verbose=True,
-                checktime=dryrun_flag
+                checktime=dryrun_flag,
             )
 
-            if db_name=="PHY":
+            if db_name == "PHY":
                 wmos_fp_phy = copy.deepcopy(wmos_fp)
                 metadata_phy = metadata
-            elif db_name=="BGC":
+            elif db_name == "BGC":
                 wmos_fp_bgc = copy.deepcopy(wmos_fp)
                 metadata_bgc = metadata
 

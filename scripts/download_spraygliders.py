@@ -19,6 +19,7 @@ from crocolaketools.downloader.downloaderSprayGliders import (
     SPRAY_FILES,
     DownloaderSprayGliders,
 )
+
 ##########################################################################
 
 
@@ -55,7 +56,8 @@ def select_files(names: list) -> tuple:
     return selected, unknown
 
 
-#------------------------------------------------------------------------------#
+# ------------------------------------------------------------------------------#
+
 
 def main():
     parser = argparse.ArgumentParser(
@@ -77,7 +79,6 @@ def main():
         ),
     )
 
-
     cfgp.add_config_argument(parser)
     cfgp.add_config_dir_argument(parser)
     args = parser.parse_args()
@@ -85,7 +86,7 @@ def main():
     cfgp.apply_config_dir_argument(args)
 
     # selects the SprayGliders_PHY entry of datasets.yaml; PHY and BGC come from the same files
-    config = {'db': 'SprayGliders', 'db_type': 'PHY'}
+    config = {"db": "SprayGliders", "db_type": "PHY"}
 
     # if --files provided, build a subset dict from SPRAY_FILES
     fnames = None

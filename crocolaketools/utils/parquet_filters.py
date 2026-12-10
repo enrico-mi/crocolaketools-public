@@ -13,7 +13,9 @@ import datetime
 
 import numpy as np
 import pandas as pd
+
 ##########################################################################
+
 
 def _to_datetime64_ns(value):
     """Rebuild a datetime-like filter value as a nanosecond numpy datetime64.
@@ -34,7 +36,8 @@ def _to_datetime64_ns(value):
 
     return np.datetime64(pd.Timestamp(value).value, "ns")
 
-#------------------------------------------------------------------------------#
+
+# ------------------------------------------------------------------------------#
 def normalize_filters(filters):
     """Make filters exact on nanosecond timestamps.
 

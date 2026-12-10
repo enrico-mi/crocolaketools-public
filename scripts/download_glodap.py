@@ -17,6 +17,7 @@ from crocolaketools.downloader.downloaderGLODAP import (
     GLODAP_MASTER_FNAME,
     DownloaderGLODAP,
 )
+
 ##########################################################################
 
 
@@ -48,7 +49,8 @@ def download_glodap(
     return downloader.glodap_download()
 
 
-#------------------------------------------------------------------------------#
+# ------------------------------------------------------------------------------#
+
 
 def main():
     parser = argparse.ArgumentParser(
@@ -61,7 +63,6 @@ def main():
         help="Re-download even if file already exists on disk",
     )
 
-
     cfgp.add_config_argument(parser)
     cfgp.add_config_dir_argument(parser)
     args = parser.parse_args()
@@ -69,7 +70,7 @@ def main():
     cfgp.apply_config_dir_argument(args)
 
     # selects the GLODAP_PHY entry of datasets.yaml; one master file serves PHY and BGC
-    config = {'db': 'GLODAP', 'db_type': 'PHY'}
+    config = {"db": "GLODAP", "db_type": "PHY"}
 
     download_glodap(
         config=config,

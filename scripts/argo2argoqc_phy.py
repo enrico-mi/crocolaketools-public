@@ -13,13 +13,16 @@ from warnings import simplefilter
 from dask.distributed import Client
 import pandas as pd
 import argparse
+
 # ignore pandas "educational" performance warnings
 simplefilter(action="ignore", category=pd.errors.PerformanceWarning)
 from crocolaketools.config import config_paths as cfgp
 from crocolaketools.converter.converterArgoQC import ConverterArgoQC
+
 ##########################################################################
 
-def argo2argoqc_phy(argo_path,outdir_pqt,fname_pq,use_config_file):
+
+def argo2argoqc_phy(argo_path, outdir_pqt, fname_pq, use_config_file):
     """Subset ARGO to QC-ed only data"""
 
     # Set up config dask cluster from config file
@@ -35,32 +38,45 @@ def argo2argoqc_phy(argo_path,outdir_pqt,fname_pq,use_config_file):
 
         print("Using run-time user-defined configuration")
         config = {
-            'db': 'ARGO',
-            'db_type': 'PHY',
-            'input_path': argo_path,
-            'outdir_pq': outdir_pqt,
-            'outdir_schema': './schemas/ARGO/',
-            'fname_pq': fname_pq,
-            'add_derived_vars': True,
-            'overwrite': True,
+            "db": "ARGO",
+            "db_type": "PHY",
+            "input_path": argo_path,
+            "outdir_pq": outdir_pqt,
+            "outdir_schema": "./schemas/ARGO/",
+            "fname_pq": fname_pq,
+            "add_derived_vars": True,
+            "overwrite": True,
         }
         ConverterPHY = ConverterArgoQC(config)
 
-    else: # reads from file
+    else:  # reads from file
         print("Using configuration from datasets.yaml")
-        ConverterPHY = ConverterArgoQC(db_type='phy')
+        ConverterPHY = ConverterArgoQC(db_type="phy")
 
     ConverterPHY.convert()
 
     client.shutdown()
 
-#------------------------------------------------------------------------------#
-def main():
-    parser = argparse.ArgumentParser(description='Script to convert ARGO PHY database to QC-ed only data')
-    parser.add_argument('-i', help="Path to physical Argo parquet database", required=False)
-    parser.add_argument('-o', help="Destination path for best-quality physical Argo parquet database", required=False)
-    parser.add_argument('-f', help="Basename for output files", required=False, default="1002_PHY_ARGO-QC-DEV")
 
+# ------------------------------------------------------------------------------#
+def main():
+    parser = argparse.ArgumentParser(
+        description="Script to convert ARGO PHY database to QC-ed only data"
+    )
+    parser.add_argument(
+        "-i", help="Path to physical Argo parquet database", required=False
+    )
+    parser.add_argument(
+        "-o",
+        help="Destination path for best-quality physical Argo parquet database",
+        required=False,
+    )
+    parser.add_argument(
+        "-f",
+        help="Basename for output files",
+        required=False,
+        default="1002_PHY_ARGO-QC-DEV",
+    )
 
     cfgp.add_config_argument(parser)
     cfgp.add_config_dir_argument(parser)
@@ -70,7 +86,8 @@ def main():
     # paths come from datasets.yaml unless -i is given
     use_config = cfgp.paths_from_config(parser, args, "-i", ["-o"])
 
-    argo2argoqc_phy(args.i,args.o,args.f,use_config)
+    argo2argoqc_phy(args.i, args.o, args.f, use_config)
+
 
 ##########################################################################
 

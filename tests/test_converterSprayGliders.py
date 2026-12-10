@@ -25,6 +25,7 @@ from crocolaketools.converter.converterSprayGliders import (
     repair_str_attrs,
 )
 import scripts.spray2parquet as s2p
+
 ##########################################################################
 
 TIME_ATTRS = {
@@ -67,7 +68,10 @@ def write_synthetic_spray(path, date_created=DATE_CREATED):
         },
         attrs={"title": "synthetic Spray", "date_created": date_created},
     )
-    encoding = {v: {"_FillValue": np.nan} for v in ("time", "time_uv", "lat", "lon", "temp", "sal")}
+    encoding = {
+        v: {"_FillValue": np.nan}
+        for v in ("time", "time_uv", "lat", "lon", "temp", "sal")
+    }
     ds.to_netcdf(path, engine="netcdf4", encoding=encoding)
 
 
@@ -116,8 +120,12 @@ class TestPrepareDataAllNaT:
         # the source opened normally
         with xr.open_dataset(input_dir / "Synth.nc", engine="h5netcdf") as src:
             for j in range(3):
-                expected = src.isel(profile=slice(CHUNK_PROFILE * j, CHUNK_PROFILE * (j + 1))).load()
-                with xr.open_dataset(tmp_dir / f"Synth_chunk_{j}.nc", engine="h5netcdf") as got:
+                expected = src.isel(
+                    profile=slice(CHUNK_PROFILE * j, CHUNK_PROFILE * (j + 1))
+                ).load()
+                with xr.open_dataset(
+                    tmp_dir / f"Synth_chunk_{j}.nc", engine="h5netcdf"
+                ) as got:
                     xr.testing.assert_identical(got.load(), expected)
                     for v in ("time", "time_uv"):
                         assert np.issubdtype(got[v].dtype, np.datetime64)
@@ -160,14 +168,19 @@ class TestUtf8InAsciiAttr:
         )
 
         for j in range(3):
-            with xr.open_dataset(tmp_dir / f"Synth_chunk_{j}.nc", engine="h5netcdf") as got:
+            with xr.open_dataset(
+                tmp_dir / f"Synth_chunk_{j}.nc", engine="h5netcdf"
+            ) as got:
                 assert got.attrs["references"] == REFERENCES
                 assert got.attrs["title"] == "synthetic Spray"
 
     def test_repair_str_attrs(self):
         ds = xr.Dataset(
             {"t": ("x", [1.0], {"comment": "bad \udcff", "units": "degC", "n": 1})},
-            attrs={"references": "Circulation\udce2\udc80\udc94autonomous", "title": "ok"},
+            attrs={
+                "references": "Circulation\udce2\udc80\udc94autonomous",
+                "title": "ok",
+            },
         )
         assert repair_str_attrs(ds) == [(None, "references"), ("t", "comment")]
         assert ds.attrs == {"references": REFERENCES, "title": "ok"}
@@ -195,7 +208,10 @@ def write_synthetic_spray_v4(path):
                 "profile",
                 np.array([MISSION_NAMES[i] for i in MISSION_OF_PROFILE], dtype=object),
             ),
-            "trajectory_num_profile": ("profile", np.array(MISSION_OF_PROFILE, dtype="int32")),
+            "trajectory_num_profile": (
+                "profile",
+                np.array(MISSION_OF_PROFILE, dtype="int32"),
+            ),
         },
         coords={
             "depth": ("depth", old["depth"].values),
@@ -207,7 +223,9 @@ def write_synthetic_spray_v4(path):
         },
         attrs=old.attrs,
     )
-    encoding = {v: {"_FillValue": np.nan} for v in ("latitude", "longitude", "temp", "sal")}
+    encoding = {
+        v: {"_FillValue": np.nan} for v in ("latitude", "longitude", "temp", "sal")
+    }
     for v in ("time", "time_uv"):
         encoding[v] = {"units": TIME_ATTRS["units"], "calendar": TIME_ATTRS["calendar"]}
     ds.to_netcdf(path, engine="netcdf4", encoding=encoding)
@@ -286,7 +304,9 @@ class TestDateUpdateOffset:
         # the local time with the offset dropped
         input_dir = tmp_path / "input"
         input_dir.mkdir()
-        write_synthetic_spray(input_dir / "Offset.nc", date_created="2026-11-04T10:18:45-08:00")
+        write_synthetic_spray(
+            input_dir / "Offset.nc", date_created="2026-11-04T10:18:45-08:00"
+        )
         converter = make_converter(input_dir, tmp_path / "tmp_spray")
         converter.prepare_data(
             flist=["Offset.nc"], lock=threading.Lock(), chunk_profile=N_PROFILE
@@ -305,9 +325,11 @@ class TestConvertDbTypeCleanup:
     created when a step fails."""
 
     def run(self, converter):
-        with patch.object(s2p, "ConverterSprayGliders", return_value=converter), \
-                patch.object(s2p, "Client"), \
-                patch.object(s2p, "Lock", side_effect=threading.Lock):
+        with (
+            patch.object(s2p, "ConverterSprayGliders", return_value=converter),
+            patch.object(s2p, "Client"),
+            patch.object(s2p, "Lock", side_effect=threading.Lock),
+        ):
             return s2p._convert_db_type(
                 "PHY", MagicMock(), None, None, None, use_config_file=True
             )

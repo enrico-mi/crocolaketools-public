@@ -51,87 +51,86 @@ GLIDER_VARIABLES = [
     "lon_uv",
     "time_uv",
     # --- PHY ---
-    "temperature",                  # TEMP
-    "salinity",                     # PSAL
+    "temperature",  # TEMP
+    "salinity",  # PSAL
     "conductivity",
     "density",
     # --- BGC ---
-    # DOXY - dissolved oxygen 
-    "dissolved_oxygen",             # DOXY
-    "oxy4_oxygen",                  # DOXY (Aanderaa Optode 4 raw output)
-    "oxygen",                       # DOXY (alternate name)
-    "oxygen_concentration",         # DOXY (alternate name)
-    "oxy3835_wphase_oxygen",        # DOXY (Aanderaa Optode 3835 wphase)
-    "sci_oxy4_oxygen",              # DOXY (Slocum glider internal name)
-    "oxy3835_oxygen",               # DOXY (Aanderaa Optode 3835)
-    "sci_oxy3835_oxygen",           # DOXY (Slocum glider internal name)
-    "sci_oxy4330f_oxygen",          # DOXY (Slocum glider internal name)
-    "sci_rinkoII_DO",               # DOXY (JFE Advantech RinkoII sensor)
-    # BBP470 - 470 nm particle backscattering 
-    "beta_470nm",                   # BBP470
-    "backscatter_470",              # BBP470 (alternate name)
-    "optical_backscatter_470",      # BBP470 (alternate name)
-    # BBP532 - 532 nm particle backscattering 
-    "beta_532nm",                   # BBP532
-    "backscatter_532",              # BBP532 (alternate name)
-    "backscatter532",               # BBP532 (alternate name)
+    # DOXY - dissolved oxygen
+    "dissolved_oxygen",  # DOXY
+    "oxy4_oxygen",  # DOXY (Aanderaa Optode 4 raw output)
+    "oxygen",  # DOXY (alternate name)
+    "oxygen_concentration",  # DOXY (alternate name)
+    "oxy3835_wphase_oxygen",  # DOXY (Aanderaa Optode 3835 wphase)
+    "sci_oxy4_oxygen",  # DOXY (Slocum glider internal name)
+    "oxy3835_oxygen",  # DOXY (Aanderaa Optode 3835)
+    "sci_oxy3835_oxygen",  # DOXY (Slocum glider internal name)
+    "sci_oxy4330f_oxygen",  # DOXY (Slocum glider internal name)
+    "sci_rinkoII_DO",  # DOXY (JFE Advantech RinkoII sensor)
+    # BBP470 - 470 nm particle backscattering
+    "beta_470nm",  # BBP470
+    "backscatter_470",  # BBP470 (alternate name)
+    "optical_backscatter_470",  # BBP470 (alternate name)
+    # BBP532 - 532 nm particle backscattering
+    "beta_532nm",  # BBP532
+    "backscatter_532",  # BBP532 (alternate name)
+    "backscatter532",  # BBP532 (alternate name)
     # BBP700 - 700 nm particle backscattering
-    "backscatter",                  # BBP700
-    "beta_700nm",                   # BBP700 (alternate name)
-    "backscatter_700",              # BBP700 (alternate name)
-    "optical_backscatter_700",      # BBP700 (alternate name)
-    "VBSC",                         # BBP700 (RBR glider name)
-    "backscatter700",               # BBP700 (alternate name)
+    "backscatter",  # BBP700
+    "beta_700nm",  # BBP700 (alternate name)
+    "backscatter_700",  # BBP700 (alternate name)
+    "optical_backscatter_700",  # BBP700 (alternate name)
+    "VBSC",  # BBP700 (RBR glider name)
+    "backscatter700",  # BBP700 (alternate name)
     # TURBIDITY
-    "turbidity",                    # TURBIDITY
-    "sci_c3sfl_turbidity",          # TURBIDITY (Slocum WET Labs C3 sensor)
-    "sci_c3sfl_turbidty",           # TURBIDITY (typo variant in source data)
-    # CHLA - chlorophyll-a 
-    "chlorophyll",                  # CHLA
-    "chlorophyll_a",                # CHLA (alternate name)
-    "fluorescence",                 # CHLA (alternate name)
-    "sci_c3sfl_chlorophyll",        # CHLA (Slocum WET Labs C3 sensor)
-    "CPHL",                         # CHLA (RBR glider name)
-    # CDOM 
-    "CDOM",                         # CDOM
-    "cdom",                         # CDOM (alternate name)
-    "sci_flbbcd_cdom_units",        # CDOM (Slocum WET Labs ECO FLBBCD sensor)
-    # PH_IN_SITU_TOTAL 
-    "pH",                           # PH_IN_SITU_TOTAL
-    "pHtot",                        # PH_IN_SITU_TOTAL (alternate name)
-    # DOWN_IRRADIANCE 
+    "turbidity",  # TURBIDITY
+    "sci_c3sfl_turbidity",  # TURBIDITY (Slocum WET Labs C3 sensor)
+    "sci_c3sfl_turbidty",  # TURBIDITY (typo variant in source data)
+    # CHLA - chlorophyll-a
+    "chlorophyll",  # CHLA
+    "chlorophyll_a",  # CHLA (alternate name)
+    "fluorescence",  # CHLA (alternate name)
+    "sci_c3sfl_chlorophyll",  # CHLA (Slocum WET Labs C3 sensor)
+    "CPHL",  # CHLA (RBR glider name)
+    # CDOM
+    "CDOM",  # CDOM
+    "cdom",  # CDOM (alternate name)
+    "sci_flbbcd_cdom_units",  # CDOM (Slocum WET Labs ECO FLBBCD sensor)
+    # PH_IN_SITU_TOTAL
+    "pH",  # PH_IN_SITU_TOTAL
+    "pHtot",  # PH_IN_SITU_TOTAL (alternate name)
+    # DOWN_IRRADIANCE
     # OCR-504: channels 1-4 map to 380/412/443/490 nm (info source google)
     # OCR-507: channels 1-7, wavelength varies by instrument configuration
-    "sci_ocr504I_irrad1",           # DOWN_IRRADIANCE380
-    "sci_ocr504I_irrad2",           # DOWN_IRRADIANCE412
-    "sci_ocr504I_irrad3",           # DOWN_IRRADIANCE443
-    "sci_ocr504I_irrad4",           # DOWN_IRRADIANCE490
-    "sci_ocr507i_irrad1",           # DOWN_IRRADIANCE 
-    "sci_ocr507i_irrad2",           # DOWN_IRRADIANCE 
-    "sci_ocr507i_irrad3",           # DOWN_IRRADIANCE 
-    "sci_ocr507i_irrad4",           # DOWN_IRRADIANCE 
+    "sci_ocr504I_irrad1",  # DOWN_IRRADIANCE380
+    "sci_ocr504I_irrad2",  # DOWN_IRRADIANCE412
+    "sci_ocr504I_irrad3",  # DOWN_IRRADIANCE443
+    "sci_ocr504I_irrad4",  # DOWN_IRRADIANCE490
+    "sci_ocr507i_irrad1",  # DOWN_IRRADIANCE
+    "sci_ocr507i_irrad2",  # DOWN_IRRADIANCE
+    "sci_ocr507i_irrad3",  # DOWN_IRRADIANCE
+    "sci_ocr507i_irrad4",  # DOWN_IRRADIANCE
     # UP_RADIANCE
     # OCR-504R: channels 1-4 map to 380/412/443/490 nm
-    "sci_ocr504R_rad1",             # UP_RADIANCE380
-    "sci_ocr504R_rad2",             # UP_RADIANCE412
-    "sci_ocr504R_rad3",             # UP_RADIANCE443
-    "sci_ocr504R_rad4",             # UP_RADIANCE490
+    "sci_ocr504R_rad1",  # UP_RADIANCE380
+    "sci_ocr504R_rad2",  # UP_RADIANCE412
+    "sci_ocr504R_rad3",  # UP_RADIANCE443
+    "sci_ocr504R_rad4",  # UP_RADIANCE490
     # DOWNWELLING_PAR
-    "PAR",                          # DOWNWELLING_PAR
-    "bsipar_par",                   # DOWNWELLING_PAR (Biospherical/Licor sensor)
-    "sci_bsipar_par",               # DOWNWELLING_PAR (Slocum internal name)
-    "sci_FIRe_par",                 # DOWNWELLING_PAR (Satlantic FIRe sensor)
-    "par",                          # DOWNWELLING_PAR (alternate name)
-    "sci_whpar_par",                # DOWNWELLING_PAR (WET Labs sensor)
-    "sci_satpar_par",               # DOWNWELLING_PAR (Satlantic sensor)
+    "PAR",  # DOWNWELLING_PAR
+    "bsipar_par",  # DOWNWELLING_PAR (Biospherical/Licor sensor)
+    "sci_bsipar_par",  # DOWNWELLING_PAR (Slocum internal name)
+    "sci_FIRe_par",  # DOWNWELLING_PAR (Satlantic FIRe sensor)
+    "par",  # DOWNWELLING_PAR (alternate name)
+    "sci_whpar_par",  # DOWNWELLING_PAR (WET Labs sensor)
+    "sci_satpar_par",  # DOWNWELLING_PAR (Satlantic sensor)
     # TOT_ALKALINITY
-    "total_alkalinity",             # TOT_ALKALINITY
+    "total_alkalinity",  # TOT_ALKALINITY
     # NITRATE
-    "nitrate",                      # NITRATE
-    "sci_suna_nitrate_um",          # NITRATE (raw SUNA sensor, µmol/L)
-    "sci_suna_nitrate_mg",          # NITRATE (raw SUNA sensor, mg/L)
-    "suna_nitrate_concentration",   # NITRATE (alternate name)
-
+    "nitrate",  # NITRATE
+    "sci_suna_nitrate_um",  # NITRATE (raw SUNA sensor, µmol/L)
+    "sci_suna_nitrate_mg",  # NITRATE (raw SUNA sensor, mg/L)
+    "suna_nitrate_concentration",  # NITRATE (alternate name)
     # Not added (absent from the IOOS glider catalogue):
     # BISULFIDE, TCO2, SILICATE, PHOSPHATE, CCL4, SF6, CFC11/12/113,
     # DOWN_IRRADIANCE555, UP_RADIANCE555.
@@ -139,57 +138,55 @@ GLIDER_VARIABLES = [
     # DOWN_IRRADIANCE and UP_RADIANCE at other wavelengths ARE present via OCR
     # sensor channel variables (sci_ocr504I_irrad*, sci_ocr504R_rad*,
     # sci_ocr507i_irrad*) and are included.
-
-    #------------------------------------------------------------------------
-
+    # ------------------------------------------------------------------------
     # *--- QC flags <PARAM>_QC ---*
     # Navigation / metadata QC
-    "depth_qc",                     # PRES_QC
-    "pressure_qc",                  # PRES_QC (alternate name)
-    "time_qc",                      # JULD_QC
-    "lat_qc",                       # LATITUDE_QC
-    "lon_qc",                       # LONGITUDE_QC
-    "u_qc",                         # u_QC
-    "v_qc",                         # v_QC
-    "lat_uv_qc",                    # lat_uv_QC
-    "lon_uv_qc",                    # lon_uv_QC
-    "time_uv_qc",                   # time_uv_QC
-    "profile_time_qc",              # JULD_QC 
-    "profile_lat_qc",               # LATITUDE_QC 
-    "profile_lon_qc",               # LONGITUDE_QC 
+    "depth_qc",  # PRES_QC
+    "pressure_qc",  # PRES_QC (alternate name)
+    "time_qc",  # JULD_QC
+    "lat_qc",  # LATITUDE_QC
+    "lon_qc",  # LONGITUDE_QC
+    "u_qc",  # u_QC
+    "v_qc",  # v_QC
+    "lat_uv_qc",  # lat_uv_QC
+    "lon_uv_qc",  # lon_uv_QC
+    "time_uv_qc",  # time_uv_QC
+    "profile_time_qc",  # JULD_QC
+    "profile_lat_qc",  # LATITUDE_QC
+    "profile_lon_qc",  # LONGITUDE_QC
     # PHY QC
-    "temperature_qc",               # TEMP_QC
-    "salinity_qc",                  # PSAL_QC
-    "conductivity_qc",              # conductivity_QC
-    "density_qc",                   # density_QC
-    # DOXY QC 
-    "dissolved_oxygen_qc",          # DOXY_QC
-    "oxygen_qc",                    # DOXY_QC (alternate name)
-    "doxy_qc",                      # DOXY_QC (alternate name)
-    "DO_qc",                        # DOXY_QC (alternate name)
-    # BBP470 QC 
-    "optical_backscatter_470_qc",   # BBP470_QC
-    # BBP532 QC 
-    "backscatter532_qc",            # BBP532_QC
+    "temperature_qc",  # TEMP_QC
+    "salinity_qc",  # PSAL_QC
+    "conductivity_qc",  # conductivity_QC
+    "density_qc",  # density_QC
+    # DOXY QC
+    "dissolved_oxygen_qc",  # DOXY_QC
+    "oxygen_qc",  # DOXY_QC (alternate name)
+    "doxy_qc",  # DOXY_QC (alternate name)
+    "DO_qc",  # DOXY_QC (alternate name)
+    # BBP470 QC
+    "optical_backscatter_470_qc",  # BBP470_QC
+    # BBP532 QC
+    "backscatter532_qc",  # BBP532_QC
     # BBP700 QC
-    "backscatter_qc",               # BBP700_QC
-    "optical_backscatter_700_qc",   # BBP700_QC (alternate name)
-    "backscatter700_qc",            # BBP700_QC (alternate name)
-    # CHLA QC 
-    "chlorophyll_a_qc",             # CHLA_QC
-    "chlorophyll_qc",               # CHLA_QC (alternate name)
-    "fluorescence_qc",              # CHLA_QC (alternate name)
-    # CDOM QC 
-    "cdom_qc",                      # CDOM_QC
-    "CDOM_qc",                      # CDOM_QC (alternate name)
-    # PH_IN_SITU_TOTAL QC 
-    "pHtot_qc",                     # PH_IN_SITU_TOTAL_QC
-    # DOWNWELLING_PAR QC 
-    "par_qc",                       # DOWNWELLING_PAR_QC
-    # NITRATE QC 
-    "nitrate_qc",                   # NITRATE_QC
-
+    "backscatter_qc",  # BBP700_QC
+    "optical_backscatter_700_qc",  # BBP700_QC (alternate name)
+    "backscatter700_qc",  # BBP700_QC (alternate name)
+    # CHLA QC
+    "chlorophyll_a_qc",  # CHLA_QC
+    "chlorophyll_qc",  # CHLA_QC (alternate name)
+    "fluorescence_qc",  # CHLA_QC (alternate name)
+    # CDOM QC
+    "cdom_qc",  # CDOM_QC
+    "CDOM_qc",  # CDOM_QC (alternate name)
+    # PH_IN_SITU_TOTAL QC
+    "pHtot_qc",  # PH_IN_SITU_TOTAL_QC
+    # DOWNWELLING_PAR QC
+    "par_qc",  # DOWNWELLING_PAR_QC
+    # NITRATE QC
+    "nitrate_qc",  # NITRATE_QC
 ]
+
 
 class DownloaderIOOSGliders(DownloaderERDDAP):
     """
@@ -237,7 +234,8 @@ class DownloaderIOOSGliders(DownloaderERDDAP):
             if not requested:
                 logging.warning(
                     "%s: no GLIDER_VARIABLES overlap with dataset variables - "
-                    "falling back to full list.", dataset_id
+                    "falling back to full list.",
+                    dataset_id,
                 )
                 requested = GLIDER_VARIABLES
         else:
@@ -256,7 +254,7 @@ class DownloaderIOOSGliders(DownloaderERDDAP):
 
         # merge in any extra constraints from config (spatial, variable-level, etc.)
         constraints.update(self.extra_constraints)
-        
+
         # pass constraints explicitly, even as an empty dict, to avoid erddapy
         # falling back to self.constraints which may hold stale values from a
         # previous call
@@ -267,7 +265,7 @@ class DownloaderIOOSGliders(DownloaderERDDAP):
 
     def download(self) -> tuple:
         """
-            Runs the incremental sync against the IOOS Glider DAC.
+        Runs the incremental sync against the IOOS Glider DAC.
         """
         logging.info("Querying IOOS Glider DAC for delayed-mode dataset IDs...")
 
@@ -283,8 +281,9 @@ class DownloaderIOOSGliders(DownloaderERDDAP):
 
         logging.info("Found %d delayed-mode dataset(s).", len(dataset_ids))
 
-        to_download, skipped_current, skipped_no_ts, skipped_bounds = \
+        to_download, skipped_current, skipped_no_ts, skipped_bounds = (
             self._build_download_queue(dataset_ids)
+        )
 
         if self.dryrun:
             mode = (
@@ -296,7 +295,10 @@ class DownloaderIOOSGliders(DownloaderERDDAP):
                 "Dry run [%s]: %d file(s) would be downloaded, "
                 "%d already current, %d outside constraint bounds, "
                 "%d skipped (no server timestamp).",
-                mode, len(to_download), skipped_current, skipped_bounds,
+                mode,
+                len(to_download),
+                skipped_current,
+                skipped_bounds,
                 skipped_no_ts,
             )
             for ds in to_download[:10]:
@@ -309,7 +311,8 @@ class DownloaderIOOSGliders(DownloaderERDDAP):
             logging.info(
                 "Nothing to download (%d already current, "
                 "%d outside constraint bounds).",
-                skipped_current, skipped_bounds,
+                skipped_current,
+                skipped_bounds,
             )
             return 0, 0
 
@@ -317,7 +320,10 @@ class DownloaderIOOSGliders(DownloaderERDDAP):
             "Downloading %d dataset(s) (%d already current, "
             "%d outside constraint bounds, "
             "%d skipped - no server timestamp)...",
-            len(to_download), skipped_current, skipped_bounds, skipped_no_ts,
+            len(to_download),
+            skipped_current,
+            skipped_bounds,
+            skipped_no_ts,
         )
 
         completed = 0
@@ -334,13 +340,15 @@ class DownloaderIOOSGliders(DownloaderERDDAP):
 
         logging.info(
             "Sync complete. Downloaded: %d, Failed: %d, Already current: %d.",
-            completed, failed, skipped_current,
+            completed,
+            failed,
+            skipped_current,
         )
         return completed, failed
 
     def _filter_datasets(self, dataset_ids: list) -> list:
         """
-            filtering only delayed-mode dataset IDs (those ending with '-delayed').
+        filtering only delayed-mode dataset IDs (those ending with '-delayed').
         """
         if not self.delayed_only:
             return dataset_ids
@@ -348,9 +356,10 @@ class DownloaderIOOSGliders(DownloaderERDDAP):
 
     def _local_path(self, dataset_id: str) -> Path:
         """
-            Return the local parquet file path for `dataset_id`.
+        Return the local parquet file path for `dataset_id`.
         """
         return self.input_path / f"{dataset_id}.parquet"
+
 
 ################################################################################################
 if __name__ == "__main__":

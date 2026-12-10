@@ -30,11 +30,13 @@ GSW_COLUMNS = ["ABS_SAL_COMPUTED", "CONSERVATIVE_TEMP_COMPUTED", "SIGMA1_COMPUTE
 
 
 class GoldenTarget(NamedTuple):
-    name: str                  # tests/golden/<name>/ directory
+    name: str  # tests/golden/<name>/ directory
     converter_cls: Type
-    db_type: str                # "PHY" or "BGC"
-    cluster_key: str            # key into tests/config/dask_cluster.yaml
-    tolerant_columns: List[str] # compared with atol=1e-10, rtol=1e-10; all others exact
+    db_type: str  # "PHY" or "BGC"
+    cluster_key: str  # key into tests/config/dask_cluster.yaml
+    tolerant_columns: List[
+        str
+    ]  # compared with atol=1e-10, rtol=1e-10; all others exact
     # SprayGliders only: it has no convert() override, so the base class's
     # generic convert() would try to read straight from tmp_path -- it needs
     # prepare_data() run first to chunk input_path's files into tmp_path, then
@@ -52,17 +54,46 @@ GOLDEN_REGISTRY = [
     GoldenTarget("ARGO-QC_BGC", ConverterArgoQC, "BGC", "TESTS", GSW_COLUMNS),
     GoldenTarget("GLODAP_PHY", ConverterGLODAP, "PHY", "TESTS", GSW_COLUMNS),
     GoldenTarget("GLODAP_BGC", ConverterGLODAP, "BGC", "TESTS", GSW_COLUMNS),
-    GoldenTarget("SPRAY_PHY", ConverterSprayGliders, "PHY", "TESTS", ["PRES"] + GSW_COLUMNS, chunk_profile=20),
-    GoldenTarget("SPRAY_BGC", ConverterSprayGliders, "BGC", "TESTS", ["PRES"] + GSW_COLUMNS, chunk_profile=20),
-    GoldenTarget("Saildrones_PHY", ConverterSaildrones, "PHY", "TESTS", ["PRES"] + GSW_COLUMNS),
-    GoldenTarget("Saildrones_BGC", ConverterSaildrones, "BGC", "TESTS", ["PRES"] + GSW_COLUMNS),
+    GoldenTarget(
+        "SPRAY_PHY",
+        ConverterSprayGliders,
+        "PHY",
+        "TESTS",
+        ["PRES"] + GSW_COLUMNS,
+        chunk_profile=20,
+    ),
+    GoldenTarget(
+        "SPRAY_BGC",
+        ConverterSprayGliders,
+        "BGC",
+        "TESTS",
+        ["PRES"] + GSW_COLUMNS,
+        chunk_profile=20,
+    ),
+    GoldenTarget(
+        "Saildrones_PHY", ConverterSaildrones, "PHY", "TESTS", ["PRES"] + GSW_COLUMNS
+    ),
+    GoldenTarget(
+        "Saildrones_BGC", ConverterSaildrones, "BGC", "TESTS", ["PRES"] + GSW_COLUMNS
+    ),
     GoldenTarget("OleanderXBT_PHY", ConverterOleanderXBT, "PHY", "TESTS", ["PRES"]),
-
     # Golden tests run on different multiworker and multithread configurations
-    GoldenTarget("Saildrones_BGC@2x2", ConverterSaildrones, "BGC", "TESTS_MULTIWORKER",
-                 ["PRES"] + GSW_COLUMNS, golden_name="Saildrones_BGC"),
-    GoldenTarget("ARGO-QC_BGC@2x2", ConverterArgoQC, "BGC", "TESTS_MULTIWORKER",
-                 GSW_COLUMNS, golden_name="ARGO-QC_BGC"),
+    GoldenTarget(
+        "Saildrones_BGC@2x2",
+        ConverterSaildrones,
+        "BGC",
+        "TESTS_MULTIWORKER",
+        ["PRES"] + GSW_COLUMNS,
+        golden_name="Saildrones_BGC",
+    ),
+    GoldenTarget(
+        "ARGO-QC_BGC@2x2",
+        ConverterArgoQC,
+        "BGC",
+        "TESTS_MULTIWORKER",
+        GSW_COLUMNS,
+        golden_name="ARGO-QC_BGC",
+    ),
 ]
 
 
@@ -74,11 +105,12 @@ class DataTarget(NamedTuple):
     paths from datasets.yaml. conftest.generated_parquet builds all of these
     once per session, so CI has them and a local run never tests stale output.
     """
-    config_key: str                 # crocolaketools/config/datasets.yaml key
-    db_type: str                    # "PHY" or "BGC"
-    converter_cls: Optional[Type]   # None: built with daskTools, not a Converter
+
+    config_key: str  # crocolaketools/config/datasets.yaml key
+    db_type: str  # "PHY" or "BGC"
+    converter_cls: Optional[Type]  # None: built with daskTools, not a Converter
     chunk_profile: Optional[int] = None  # see GoldenTarget.chunk_profile
-    nc_suffix: Optional[str] = None      # daskTools targets only
+    nc_suffix: Optional[str] = None  # daskTools targets only
 
 
 DATA_REGISTRY = [

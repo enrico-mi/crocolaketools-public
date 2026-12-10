@@ -84,12 +84,21 @@ class TestDownloadFileDecodesContent:
             def iter_content(self, chunk_size=None):
                 yield plain
 
-        with patch.object(at, "get_func", return_value=FakeResponse()), \
-             patch.object(at, "get_time_url", return_value=None):
-            at.download_file((
-                "https://example.invalid/", "index.txt", tmp_path,
-                True, False, False, None,
-            ))
+        with (
+            patch.object(at, "get_func", return_value=FakeResponse()),
+            patch.object(at, "get_time_url", return_value=None),
+        ):
+            at.download_file(
+                (
+                    "https://example.invalid/",
+                    "index.txt",
+                    tmp_path,
+                    True,
+                    False,
+                    False,
+                    None,
+                )
+            )
 
         written = (tmp_path / "index.txt").read_bytes()
         assert written == plain

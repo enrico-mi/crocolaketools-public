@@ -13,7 +13,7 @@ def download_ioos_gliders(
     sync: bool = None,
 ) -> tuple:
     """
-        Run the IOOS Glider DAC incremental sync.
+    Run the IOOS Glider DAC incremental sync.
     """
     if config is None:
         config = {"db": "IOOS_GLIDERS", "db_type": "PHY"}
@@ -73,7 +73,6 @@ def main():
             "If not set, uses the value from datasets.yaml (num_threads)."
         ),
     )
-
 
     cfgp.add_config_argument(parser)
     cfgp.add_config_dir_argument(parser)

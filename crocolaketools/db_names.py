@@ -9,21 +9,21 @@
 # boom-lab/crocolakeloader#9).
 #
 ## Adapted by @author Kalea Holdren <kalea.holdren@whoi.edu>
-## Adapted by @author Mahi Sarwar Anol <anol.mahi@gmail.com> 
+## Adapted by @author Mahi Sarwar Anol <anol.mahi@gmail.com>
 #
 ## Everything is Adapted from params.py in crocolakeloader (https://github.com/boom-lab/crocolakeloader.git)
 #  Originally written by @author enrico <enrico.milanese@whoi.edu>
 
 
 databases = [
-    "ARGO", 
-    "GLODAP", 
-    "SprayGliders", 
-    "CPR", 
-    "Saildrones", 
-    "OleanderXBT", 
+    "ARGO",
+    "GLODAP",
+    "SprayGliders",
+    "CPR",
+    "Saildrones",
+    "OleanderXBT",
     "IOOS_GLIDERS",
-    "SPOTS"
+    "SPOTS",
 ]
 
 # List of databases and their folder names

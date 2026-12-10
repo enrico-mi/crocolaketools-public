@@ -36,8 +36,9 @@ DOWNLOADERS = {
 def _run_main(monkeypatch, script, func_name, argv):
     module = importlib.import_module(f"scripts.{script}")
     calls = []
-    monkeypatch.setattr(module, func_name,
-                        lambda *a, **k: calls.append((a, k)) or ([], []))
+    monkeypatch.setattr(
+        module, func_name, lambda *a, **k: calls.append((a, k)) or ([], [])
+    )
     monkeypatch.setenv(cfgp.CONFIG_DIR_ENV_VAR, str(TEST_CONFIG_DIR))
     monkeypatch.setattr(sys, "argv", [script, *argv])
     module.main()
@@ -46,13 +47,18 @@ def _run_main(monkeypatch, script, func_name, argv):
 
 
 @pytest.mark.parametrize("script", CONVERTERS)
-@pytest.mark.parametrize("argv, expected", [
-    ([], True),
-    (["--config"], True),
-    (["-i", "/in"], False),
-    (["-i", "/in", "--config"], False),
-])
-def test_converter_reads_datasets_yaml_unless_input_given(monkeypatch, script, argv, expected):
+@pytest.mark.parametrize(
+    "argv, expected",
+    [
+        ([], True),
+        (["--config"], True),
+        (["-i", "/in"], False),
+        (["-i", "/in", "--config"], False),
+    ],
+)
+def test_converter_reads_datasets_yaml_unless_input_given(
+    monkeypatch, script, argv, expected
+):
     index, _ = CONVERTERS[script]
     args, _ = _run_main(monkeypatch, script, script, argv)
     assert args[index] is expected
@@ -69,8 +75,9 @@ def test_converter_output_without_input_is_an_error(monkeypatch, script, capsys)
 @pytest.mark.parametrize("script", DOWNLOADERS)
 def test_downloader_ignores_config_flag(monkeypatch, script):
     func = DOWNLOADERS[script]
-    assert (_run_main(monkeypatch, script, func, ["--config"])
-            == _run_main(monkeypatch, script, func, []))
+    assert _run_main(monkeypatch, script, func, ["--config"]) == _run_main(
+        monkeypatch, script, func, []
+    )
 
 
 def _run_argogdac2parquet(monkeypatch, argv):
@@ -89,17 +96,40 @@ def test_argogdac2parquet_reads_each_variant_from_datasets_yaml(monkeypatch):
     parquet = (TEST_CONFIG_DIR.parent / "fixtures" / "parquet").resolve()
     calls = _run_argogdac2parquet(monkeypatch, ["--download", "false", "--config"])
     assert calls == [
-        (["PHY"], str(gdac), str(gdac / "GDAC" / "dac"),
-         str(parquet / "demo_ARGO_GDAC_PHY"), "false", "true"),
-        (["BGC"], str(gdac), str(gdac / "GDAC" / "dac"),
-         str(parquet / "demo_ARGO_GDAC_BGC"), "false", "true"),
+        (
+            ["PHY"],
+            str(gdac),
+            str(gdac / "GDAC" / "dac"),
+            str(parquet / "demo_ARGO_GDAC_PHY"),
+            "false",
+            "true",
+        ),
+        (
+            ["BGC"],
+            str(gdac),
+            str(gdac / "GDAC" / "dac"),
+            str(parquet / "demo_ARGO_GDAC_BGC"),
+            "false",
+            "true",
+        ),
     ]
 
 
 def test_argogdac2parquet_db_nc_switches_to_command_line_paths(monkeypatch):
     """As the 1011 SLURM jobs call it."""
-    calls = _run_argogdac2parquet(monkeypatch, [
-        "--db", "PHY", "--db_parquet", "/out", "--gdac_index", "/mirror", "--db_nc", "/mirror/GDAC/dac"])
+    calls = _run_argogdac2parquet(
+        monkeypatch,
+        [
+            "--db",
+            "PHY",
+            "--db_parquet",
+            "/out",
+            "--gdac_index",
+            "/mirror",
+            "--db_nc",
+            "/mirror/GDAC/dac",
+        ],
+    )
     assert calls == [(["PHY"], "/mirror", "/mirror/GDAC/dac", "/out", "true", "true")]
 
 

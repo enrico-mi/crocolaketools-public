@@ -8,6 +8,8 @@
 
 ####################################################################################################
 import logging
+
+
 ####################################################################################################
 def configure_logging(log_file, debug=False):
     """Configure logging
@@ -20,17 +22,14 @@ def configure_logging(log_file, debug=False):
     # Set log level and format based on debug mode
     log_level = logging.DEBUG if debug else logging.INFO
     log_format = (
-        '%(asctime)s - %(levelname)s - %(lineno)d - %(message)s'
-        if debug else
-        '%(asctime)s - %(levelname)s - %(message)s'
+        "%(asctime)s - %(levelname)s - %(lineno)d - %(message)s"
+        if debug
+        else "%(asctime)s - %(levelname)s - %(message)s"
     )
 
     # Configure logging
     logging.basicConfig(
         level=log_level,
         format=log_format,
-        handlers=[
-            logging.FileHandler(log_file, mode='w'),
-            logging.StreamHandler()
-        ]
+        handlers=[logging.FileHandler(log_file, mode="w"), logging.StreamHandler()],
     )

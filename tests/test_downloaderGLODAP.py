@@ -22,10 +22,11 @@ from crocolaketools.downloader.downloaderGLODAP import (
     GLODAP_URL_NCEI,
     DownloaderGLODAP,
 )
+
 ##########################################################################
 
 # Minimal config used across tests -- base class reads the rest from datasets.yaml
-DUMMY_CONFIG = {'db': 'GLODAP', 'db_type': 'PHY'}
+DUMMY_CONFIG = {"db": "GLODAP", "db_type": "PHY"}
 
 
 class TestDownloaderGLODAPInit:
@@ -52,6 +53,7 @@ class TestDownloaderGLODAPInit:
     def test_inherits_downloader(self):
         """DownloaderGLODAP is a subclass of Downloader."""
         from crocolaketools.downloader.downloader import Downloader
+
         assert issubclass(DownloaderGLODAP, Downloader)
 
     def test_default_config_is_glodap_phy(self, mock_base_downloader):
@@ -62,8 +64,8 @@ class TestDownloaderGLODAPInit:
             mock_super.return_value = None
             DownloaderGLODAP()
             called_config = mock_super.call_args[0][0]
-            assert called_config['db'] == 'GLODAP'
-            assert called_config['db_type'] == 'PHY'
+            assert called_config["db"] == "GLODAP"
+            assert called_config["db_type"] == "PHY"
 
 
 class TestIsAlreadyDownloaded:
@@ -122,8 +124,8 @@ class TestDownloadFile:
         mock_response = MagicMock()
         mock_response.__enter__ = lambda s: s
         mock_response.__exit__ = MagicMock(return_value=False)
-        mock_response.raise_for_status.side_effect = (
-            requests.exceptions.HTTPError("404 Not Found")
+        mock_response.raise_for_status.side_effect = requests.exceptions.HTTPError(
+            "404 Not Found"
         )
 
         with patch(
@@ -175,8 +177,9 @@ class TestGetUrl:
         mock_resp = MagicMock()
         mock_resp.ok = True
 
-        with patch("crocolaketools.downloader.downloader.requests.head",
-                   return_value=mock_resp):
+        with patch(
+            "crocolaketools.downloader.downloader.requests.head", return_value=mock_resp
+        ):
             url = d.get_url()
         assert url == GLODAP_URL_NCEI
 
@@ -191,8 +194,10 @@ class TestGetUrl:
             mock_resp.ok = True
             return mock_resp
 
-        with patch("crocolaketools.downloader.downloader.requests.head",
-                   side_effect=head_side_effect):
+        with patch(
+            "crocolaketools.downloader.downloader.requests.head",
+            side_effect=head_side_effect,
+        ):
             url = d.get_url()
         assert url == GLODAP_URL_GEOMAR
 
@@ -200,8 +205,10 @@ class TestGetUrl:
         """RuntimeError raised when all URLs are unreachable."""
         d = DownloaderGLODAP()
 
-        with patch("crocolaketools.downloader.downloader.requests.head",
-                   side_effect=requests.RequestException("all down")):
+        with patch(
+            "crocolaketools.downloader.downloader.requests.head",
+            side_effect=requests.RequestException("all down"),
+        ):
             with pytest.raises(RuntimeError, match="None of the URLs are reachable"):
                 d.get_url()
 
@@ -231,8 +238,10 @@ class TestGLODAPDownload:
         d.input_path = tmp_path
         expected_path = d.input_path / GLODAP_MASTER_FNAME
 
-        with patch.object(DownloaderGLODAP, "get_url", return_value=GLODAP_URL_NCEI), \
-             patch.object(DownloaderGLODAP, "_download_file") as mock_dl:
+        with (
+            patch.object(DownloaderGLODAP, "get_url", return_value=GLODAP_URL_NCEI),
+            patch.object(DownloaderGLODAP, "_download_file") as mock_dl,
+        ):
             result = d.glodap_download()
             mock_dl.assert_called_once_with(GLODAP_URL_NCEI, expected_path)
 
@@ -244,14 +253,16 @@ class TestGLODAPDownload:
         d.input_path = tmp_path
         zip_path = d.input_path / (GLODAP_MASTER_FNAME + ".zip")
         expected_path = d.input_path / GLODAP_MASTER_FNAME
-        with patch.object(DownloaderGLODAP, "get_url", return_value=GLODAP_URL_GEOMAR), \
-             patch.object(DownloaderGLODAP, "_download_file") as mock_dl, \
-             patch.object(DownloaderGLODAP, "unzip_file") as mock_unzip:
-            result=d.glodap_download()
+        with (
+            patch.object(DownloaderGLODAP, "get_url", return_value=GLODAP_URL_GEOMAR),
+            patch.object(DownloaderGLODAP, "_download_file") as mock_dl,
+            patch.object(DownloaderGLODAP, "unzip_file") as mock_unzip,
+        ):
+            result = d.glodap_download()
             mock_dl.assert_called_once_with(GLODAP_URL_GEOMAR, zip_path)
             mock_unzip.assert_called_once_with(zip_path)
         assert result == expected_path
-        
+
     def test_overwrite_triggers_redownload(self, tmp_path, mock_base_downloader):
         """Existing file is re-downloaded when overwrite=True."""
         d = DownloaderGLODAP(overwrite=True)
@@ -260,8 +271,10 @@ class TestGLODAPDownload:
         with open(existing, "w") as fh:
             fh.write("old data")
 
-        with patch.object(DownloaderGLODAP, "get_url", return_value=GLODAP_URL_NCEI), \
-             patch.object(DownloaderGLODAP, "_download_file") as mock_dl:
+        with (
+            patch.object(DownloaderGLODAP, "get_url", return_value=GLODAP_URL_NCEI),
+            patch.object(DownloaderGLODAP, "_download_file") as mock_dl,
+        ):
             d.glodap_download()
             mock_dl.assert_called_once()
 
@@ -269,6 +282,7 @@ class TestGLODAPDownload:
 ##########################################################################
 # Fixtures
 ##########################################################################
+
 
 @pytest.fixture
 def mock_base_downloader():

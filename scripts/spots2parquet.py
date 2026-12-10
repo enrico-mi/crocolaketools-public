@@ -15,13 +15,23 @@ from dask.distributed import Client
 from datetime import datetime
 from warnings import simplefilter
 import pandas as pd
+
 # ignore pandas "educational" performance warnings
 simplefilter(action="ignore", category=pd.errors.PerformanceWarning)
 from crocolaketools.config import config_paths as cfgp
 from crocolaketools.converter.converterSPOTS import ConverterSPOTS
+
 ##########################################################################
 
-def spots2parquet(spots_path = None, spots_name = None, outdir_pqt_phy = None, outdir_pqt_bgc = None, fname_pq = None, use_config_file = None):
+
+def spots2parquet(
+    spots_path=None,
+    spots_name=None,
+    outdir_pqt_phy=None,
+    outdir_pqt_bgc=None,
+    fname_pq=None,
+    use_config_file=None,
+):
     """Convert SPOTS data to parquet format"""
 
     client = Client(**cfgp.get_config_cluster_db_dict("SPOTS"))
@@ -30,20 +40,20 @@ def spots2parquet(spots_path = None, spots_name = None, outdir_pqt_phy = None, o
     if not use_config_file:
         print("Using user-defined configuration")
         config = {
-            'db': 'SPOTS',
-            'db_type': 'PHY',
-            'input_path': spots_path,
-            'outdir_pq': outdir_pqt_phy,
-            'outdir_schema': './schemas/SPOTS/',
-            'fname_pq': fname_pq, 
-            'add_derived_vars': True,
-            'overwrite': False,
+            "db": "SPOTS",
+            "db_type": "PHY",
+            "input_path": spots_path,
+            "outdir_pq": outdir_pqt_phy,
+            "outdir_schema": "./schemas/SPOTS/",
+            "fname_pq": fname_pq,
+            "add_derived_vars": True,
+            "overwrite": False,
         }
         ConverterPHY = ConverterSPOTS(config)
-        
-    else: # reads from file
+
+    else:  # reads from file
         print("Using configuration from datasets.yaml")
-        ConverterPHY = ConverterSPOTS(db_type = 'phy')
+        ConverterPHY = ConverterSPOTS(db_type="phy")
 
     ConverterPHY.convert()
     del ConverterPHY
@@ -51,35 +61,53 @@ def spots2parquet(spots_path = None, spots_name = None, outdir_pqt_phy = None, o
     if not use_config_file:
         print("Using user-defined configuration")
         config = {
-            'db': 'SPOTS',
-            'db_type': 'BGC',
-            'input_path': spots_path,
-            'outdir_pq': outdir_pqt_bgc,
-            'outdir_schema': './schemas/SPOTS/',
-            'fname_pq': fname_pq,
-            'add_derived_vars': True,
-            'overwrite': False,
+            "db": "SPOTS",
+            "db_type": "BGC",
+            "input_path": spots_path,
+            "outdir_pq": outdir_pqt_bgc,
+            "outdir_schema": "./schemas/SPOTS/",
+            "fname_pq": fname_pq,
+            "add_derived_vars": True,
+            "overwrite": False,
         }
         ConverterBGC = ConverterSPOTS(config)
 
-    else: # reads from file
+    else:  # reads from file
         print("Using configuration from datasets.yaml")
-        ConverterBGC = ConverterSPOTS(db_type = 'bgc')
+        ConverterBGC = ConverterSPOTS(db_type="bgc")
 
     ConverterBGC.convert()
     del ConverterBGC
 
     return
 
-#------------------------------------------------------------------------------#
-def main():
-    parser = argparse.ArgumentParser(description = 'Script to convert SPOTS csv file to parquet')
-    parser.add_argument('-i', help = "Path to SPOTS csv file", required = False, default = None)
-    parser.add_argument('-n', help = "Name of SPOTS csv file", required = False, default = "spots.csv")
-    parser.add_argument('--phy', help = "Destination path for physical-variables database", required = False, default = None)
-    parser.add_argument('--bgc', help = "Destination path for bgc-variables database", required = False, default = None)
-    parser.add_argument('-b', help = "Basename for output files", required = False, default = None)
 
+# ------------------------------------------------------------------------------#
+def main():
+    parser = argparse.ArgumentParser(
+        description="Script to convert SPOTS csv file to parquet"
+    )
+    parser.add_argument(
+        "-i", help="Path to SPOTS csv file", required=False, default=None
+    )
+    parser.add_argument(
+        "-n", help="Name of SPOTS csv file", required=False, default="spots.csv"
+    )
+    parser.add_argument(
+        "--phy",
+        help="Destination path for physical-variables database",
+        required=False,
+        default=None,
+    )
+    parser.add_argument(
+        "--bgc",
+        help="Destination path for bgc-variables database",
+        required=False,
+        default=None,
+    )
+    parser.add_argument(
+        "-b", help="Basename for output files", required=False, default=None
+    )
 
     cfgp.add_config_argument(parser)
     cfgp.add_config_dir_argument(parser)
@@ -95,6 +123,7 @@ def main():
         raise ValueError("Please provide a basename for the output files.")
 
     spots2parquet(args.i, args.n, args.phy, args.bgc, args.b, use_config)
+
 
 ##########################################################################
 if __name__ == "__main__":

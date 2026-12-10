@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 
 import requests
 from crocolaketools.downloader.downloader import Downloader
+
 ##########################################################################
 
 # PMEL server base URL
@@ -51,9 +52,7 @@ SAILDRONES_DATASET_IDS = [
 ]
 
 # Download URLs for each dataset in zip format
-SAILDRONES_URLS = [
-    f"{SAILDRONES_SERVER}{did}" for did in SAILDRONES_DATASET_IDS
-]
+SAILDRONES_URLS = [f"{SAILDRONES_SERVER}{did}" for did in SAILDRONES_DATASET_IDS]
 ##########################################################################
 
 
@@ -79,10 +78,10 @@ class DownloaderSaildrones(Downloader):
         """
         if config is None:
             config = {
-                'db': 'Saildrones',
-                'db_type': 'PHY',
+                "db": "Saildrones",
+                "db_type": "PHY",
             }
-            
+
         super().__init__(config)
         self.overwrite = overwrite
 
@@ -103,16 +102,15 @@ class DownloaderSaildrones(Downloader):
             zip_fname = Path(urlparse(url).path).name
 
             # Define what the extracted .nc file name should be
-            if zip_fname.endswith('.nc_.zip'):
-                nc_fname = zip_fname.replace('.nc_.zip', '.nc')
-            elif zip_fname.endswith('.nc.zip'):
-                nc_fname = zip_fname.replace('.nc.zip', '.nc')
+            if zip_fname.endswith(".nc_.zip"):
+                nc_fname = zip_fname.replace(".nc_.zip", ".nc")
+            elif zip_fname.endswith(".nc.zip"):
+                nc_fname = zip_fname.replace(".nc.zip", ".nc")
             else:
-                nc_fname = zip_fname.replace('.zip', '')
+                nc_fname = zip_fname.replace(".zip", "")
 
             local_nc_path = self.input_path / nc_fname
             local_zip_path = self.input_path / zip_fname
-
 
             if self._is_already_downloaded(local_nc_path):
                 print(
@@ -145,6 +143,7 @@ class DownloaderSaildrones(Downloader):
     def get_url(self) -> list:
         """Returns the list of URLs."""
         return SAILDRONES_URLS
+
 
 ##########################################################################
 
