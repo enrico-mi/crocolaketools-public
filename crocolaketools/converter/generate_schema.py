@@ -8,20 +8,16 @@
 ## @date Fri 04 Oct 2024
 
 ##########################################################################
-import copy
-from datetime import datetime
 import json
-import numpy as np
-import pandas as pd
-import pathlib
 from pathlib import Path
-from pprint import pprint
 import pyarrow as pa
 import pyarrow.parquet as pq
-import xarray as xr
 from crocolaketools import db_params
+from crocolaketools.converter.converter import field_type
 
 ##########################################################################
+
+ARGO_INTS = ["PLATFORM_NUMBER", "N_PROF", "N_LEVELS", "CYCLE_NUMBER"]
 
 
 class generateSchema:
@@ -29,99 +25,48 @@ class generateSchema:
     databases and different versions
     """
 
-    # ------------------------------------------------------------------ #
-    # Constructors/Destructors                                           #
-    # ------------------------------------------------------------------ #
-
     def __init__(self, outdir=None, db=None):
         """Constructor
 
         Arguments:
         outdir     -- path to directory to output schema
-        db         -- database name to generate schema for
+        db         -- database type (PHY, BGC or None for both) to generate
+                      schema for
         """
 
-        if outdir is None:
-            self.outdir = Path("./schemas")
-        else:
-            self.outdir = Path(outdir)
-        print("Schema(s) will be stored at " + str(self.outdir))
+        self.outdir = Path("./schemas" if outdir is None else outdir)
 
-        if isinstance(db, str):
-            db = db.upper()
+        db = db.upper() if isinstance(db, str) else db
         if db not in ["PHY", "BGC", None]:
             raise ValueError("db must be PHY, BGC or None.")
-        elif db is None:
-            self.db = ["PHY", "BGC"]
-        else:
-            self.db = [db]
-
+        self.db = ["PHY", "BGC"] if db is None else [db]
         for db in self.db:
-            print("Generating " + db + " schema.")
             self.generate_schema(db)
             self.save_schema()
 
-    # ------------------------------------------------------------------ #
-    # Methods                                                            #
-    # ------------------------------------------------------------------ #
-
     # ------------------------------------------------------------------------------#
-    ## Save schema to file
+    ## Save schema to file, with a human-readable json companion
     def save_schema(self):
 
-        if self.schema is None:
-            raise ValueError("schema is None -- did you generate it?")
-
         self.outdir.mkdir(parents=True, exist_ok=True)
-
         self.schema_fname = self.outdir / self.schema_name
-
         pq.write_metadata(self.schema, self.schema_fname)
 
-        # human-readable companion
         self.schema_json_fname = self.schema_fname.with_name(self.schema_name + ".json")
         columns = {field.name: str(field.type) for field in self.schema}
         with open(self.schema_json_fname, "w") as f:
             json.dump({"n_columns": len(columns), "columns": columns}, f, indent=2)
             f.write("\n")
-
         print("Schema(s) stored at " + str(self.schema_fname))
-        print("Schema(s) companion stored at " + str(self.schema_json_fname))
 
     # ------------------------------------------------------------------------------#
     ## Generate schema
     def generate_schema(self, db):
 
-        params_schema = db_params.params["Argo" + db].copy()
-
-        fields = []
-        for p in params_schema:
-
-            if p in ["PLATFORM_NUMBER", "N_PROF", "N_LEVELS", "CYCLE_NUMBER"]:
-                f = pa.field(p, pa.int64())
-
-            elif "_QC" in p:
-                f = pa.field(p, pa.uint8())
-
-            elif p in ["LATITUDE", "LONGITUDE"]:
-                f = pa.field(p, pa.float64())
-
-            elif p in ["JULD", "DATE_UPDATE"]:
-                f = pa.field(p, pa.from_numpy_dtype(np.dtype("datetime64[ns]")))
-
-            elif (p == "DIRECTION") or ("DATA_MODE" in p):
-                f = pa.field(p, pa.string())
-
-            else:
-                f = pa.field(p, pa.float32())
-
-            fields.append(f)
-
-        self.schema = pa.schema(fields)
+        self.schema = pa.schema(
+            [
+                pa.field(p, field_type(p, ARGO_INTS, pa.int64(), ["DIRECTION"]))
+                for p in db_params.params["Argo" + db]
+            ]
+        )
         self.schema_name = "Argo" + db + "_schema.metadata"
-
-
-##########################################################################
-
-if __name__ == "__main__":
-    test = generateSchema(outdir="./test")

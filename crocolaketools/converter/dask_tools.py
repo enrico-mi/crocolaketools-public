@@ -22,11 +22,9 @@ from pathlib import Path
 import warnings
 
 warnings.simplefilter(action="ignore", category=pd.errors.PerformanceWarning)
-# warnings.simplefilter(action="always", category=RuntimeWarning)
-# warnings.simplefilter(action="error", category=RuntimeWarning)
-from pprint import pprint
 from dask.distributed import print
 from crocolaketools import db_params
+from crocolaketools.converter.converter import PARQUET_KW
 
 # import argopy requires some workaround to import erddapy because of versions
 # mismatch
@@ -47,10 +45,6 @@ class daskTools:
     and that use the dask module
     """
 
-    # ------------------------------------------------------------------ #
-    # Constructors/Destructors                                           #
-    # ------------------------------------------------------------------ #
-
     def __init__(
         self,
         db_type=None,
@@ -66,54 +60,19 @@ class daskTools:
         out_dir     -- destination directory for the converted database
         flist       -- list of paths to Argo files to be converted
         schema_path -- path to ArgoPHY_schema.metadata and ArgoBGC_schema.metadata
-        chunk       -- number of files processed at a time by dask
+        chunk       -- number of files processed at a time by dask (default 2000)
         """
 
-        if db_type is None:
-            print(
-                "No database type provided, remember to provide the variables you desire to read."
-            )
-        elif db_type not in ["PHY", "BGC"]:
+        if db_type not in ["PHY", "BGC"]:
             raise ValueError("db_type can only take values PHY or BGC.")
-
-        self.db_type = db_type
-
-        if flist is None:
-            print(
-                "No file lists provided, remember to assign one to self.flist before triggering the database conversion."
-            )
-        else:
-            self.flist = flist
-
-        if out_dir is None:
-            self.out_dir = Path("./ArgoParquet")
-        else:
-            self.out_dir = Path(out_dir)
-
-        if chunk is None:
-            self.chunk = 2000
-        else:
-            self.chunk = chunk
-
-        if schema_path is None:
-            self.schema_path = Path("../schemas") / (
-                "Argo" + self.db_type + "_schema.metadata"
-            )
-        else:
-            self.schema_path = Path(schema_path)
+        self.db_type, self.flist, self.chunk = db_type, flist, chunk or 2000
+        self.out_dir = Path(out_dir or "./ArgoParquet")
+        default_schema = f"../schemas/Argo{db_type}_schema.metadata"
+        self.schema_path = Path(schema_path or default_schema)
         self.schema = pq.read_schema(self.schema_path)
-        self.__translate_pq_to_pd()
-
-        self.__assign_vars()
-        self.VARS = sorted(self.VARS)
-
-        self.failed_reads = [-1] * len(flist)
-
-        pass
-
-    # ------------------------------------------------------------------ #
-    # Methods                                                            #
-    # ------------------------------------------------------------------ #
+        types = zip(self.schema.names, self.schema.types)
+        self.pd_dict = {n: self.__pa2pd(t) for n, t in types}
+        self.VARS = sorted(db_params.params["Argo" + db_type])
 
     # ------------------------------------------------------------------------------#
     ## Delayed function to read an Argo profile into a dataframe with a prescribed
@@ -122,58 +81,33 @@ class daskTools:
     def read_argo(self, argo_file):
         """Read Argo file into dataframe
 
-        Arguments:
-        argo_file -- path to file
-
-        Returns:
-        df -- dataframe
-
         Exceptions:
         if the Argo file cannot be read, the file name is printed to screen
         and returns an empty dataframe for compatibility when dask gathers
         returns from multiple workers
         """
 
-        okflag = -1
-
         try:
-            ds = xr.open_dataset(
-                argo_file, engine="argo"
-            )  # loading into memory the profile
+            ds = xr.open_dataset(argo_file, engine="argo")  # loading into memory
 
             # updating data modes for BGC argo floats data
-            if "PARAMETER_DATA_MODE" in list(ds.data_vars):
-                if (ds["PARAMETER"].isel(N_CALIB=0) == ds["PARAMETER"]).all():
-                    ds = self.__assign_data_mode(ds)
-                else:
+            if "PARAMETER_DATA_MODE" in ds.data_vars:
+                if not (ds["PARAMETER"].isel(N_CALIB=0) == ds["PARAMETER"]).all():
                     raise ValueError("PARAMETER not independent of N_CALIB.")
+                ds = self.__assign_data_mode(ds)
 
-            ds_vars = list(ds.data_vars)
-            invars = list(set(self.VARS) & set(ds_vars))
-            df = ds[invars].to_dataframe()
-            df = df.reset_index()  # flatten dataframe
-            okflag = 1
-
-        except Exception as e:
-            print("The following exception occurred:", e)
-            okflag = 0
-            # create empty dataframe
-            df = pd.DataFrame({c: pd.Series(dtype=t) for c, t in self.pd_dict.items()})
-
-        if okflag == -1:
-            print("No comms from " + str(argo_file))
-        elif okflag == 0:
-            print("Failed on " + str(argo_file))
-        elif okflag == 1:
+            invars = list(set(self.VARS) & set(ds.data_vars))
+            df = ds[invars].to_dataframe().reset_index()  # flatten dataframe
             print("Processing    " + str(argo_file))
 
-        # ensures that all data frames have all the columns and in the same order; it creates NaNs where not present
-        df = df.reindex(columns=self.VARS)
+        except Exception as e:
+            print("Failed on " + str(argo_file) + " with exception:", e)
+            df = pd.DataFrame({c: pd.Series(dtype=t) for c, t in self.pd_dict.items()})
 
-        # enforcing dtypes otherwise to_parquet() gives error when appending
-        df = df.astype(self.pd_dict)
-
-        return df
+        # ensures that all data frames have all the columns and in the same
+        # order, with NaNs where not present, and the same dtypes, otherwise
+        # to_parquet() gives error when appending
+        return df.reindex(columns=self.VARS).astype(self.pd_dict)
 
     # ------------------------------------------------------------------------------#
     ## Performs conversion
@@ -187,88 +121,24 @@ class daskTools:
         chunk    -- number of files processed at a time
         """
 
-        if flist is None:
-            flist = self.flist
-        if out_dir is None:
-            out_dir = self.out_dir
-        if chunk is None:
-            chunk = self.chunk
+        flist = self.flist if flist is None else flist
+        out_dir = self.out_dir if out_dir is None else out_dir
+        chunk = self.chunk if chunk is None else chunk
 
-        for j in range(int(np.ceil(len(flist) / chunk))):
-            initchunk = j * chunk
-            endchunk = (j + 1) * chunk
-            if endchunk > len(flist):
-                endchunk = len(flist)
-
-            df = [self.read_argo(file) for file in flist[initchunk:endchunk]]
-
-            df = dd.from_delayed(df)  # creating unique df from list of df
-
-            df = df.repartition(partition_size="300MB")
-
+        for j, start in enumerate(range(0, len(flist), chunk)):
+            df = [self.read_argo(file) for file in flist[start : start + chunk]]
+            df = dd.from_delayed(df).repartition(partition_size="300MB")
+            # to_parquet() triggers execution of lazy functions; later chunks
+            # append to the pre-existing partitions
             name_function = lambda x: f"Argo{self.db_type}_{x}.parquet"
-
-            # to_parquet() triggers execution of lazy functions
-            append_db = False
-            if j > 0:
-                append_db = True  # append to pre-existing partition
-            overwrite_db = not append_db
-
             df.to_parquet(
                 out_dir,
-                engine="pyarrow",
                 name_function=name_function,
-                append=append_db,
-                write_metadata_file=True,
-                write_index=False,
+                append=j > 0,
+                overwrite=j == 0,
                 schema=self.schema,
-                overwrite=overwrite_db,
+                **PARQUET_KW,
             )
-
-            print()
-
-        print("stored.")
-
-    # ------------------------------------------------------------------------------#
-    ## Finalize compute of failed files
-    def failed_files(self):
-        """Trigger dask compute of failed files"""
-
-        okflags = dask.compute(
-            *self.failed_reads
-        )  # needs unpacked list of delayed objects
-
-        # find the files that failed on reads or never communicated if read was
-        # succesfull
-        self.failed_list = [
-            file for idx, file in enumerate(self.flist) if okflags[idx] != 1
-        ]
-
-        failed_percentage = len(self.failed_list) / len(self.flist) * 100
-
-        print(
-            "The following files failed on read and were not converted ("
-            + str(failed_percentage)
-            + "%):"
-        )
-        pprint(self.failed_list)
-
-    # ------------------------------------------------------------------------------#
-    ## Convert parquet schema to pandas
-    def __translate_pq_to_pd(self):
-        """Convert parquet schema to pandas schema
-
-        Generates:
-        pd_dict -- schema for pandas dataframe
-        """
-
-        pd_types = []
-
-        for d in self.schema.types:
-            pd_types.append(self.__pa2pd(d))  # conversion
-            pd_dict = dict(zip(self.schema.names, pd_types))
-
-        self.pd_dict = pd_dict
 
     # ------------------------------------------------------------------------------#
     ## Convert pyarrow datatypes to pandas datatype
@@ -276,44 +146,13 @@ class daskTools:
         """Convert pyarrow datatypes to pandas datatype, forcing pyarrow integers
         to null integers, as by default pyarrow's to_pandas_dtype() converts
         them to numpy integers, which cannot handle NaNs.
-
-        Arguments:
-        pa_dtype -- parquet datatype
-
-        returns:
-        pd_dtype -- pandas datatype
         """
 
         if pa.types.is_integer(pa_dtype):
-            bit_width = pa_dtype.bit_width
-            if bit_width == 8:
-                return pd.Int8Dtype()
-            elif bit_width == 16:
-                return pd.Int16Dtype()
-            elif bit_width == 32:
-                return pd.Int32Dtype()
-            elif bit_width == 64:
-                return pd.Int64Dtype()
-            else:
-                raise ValueError(f"Unsupported integer bit width: {bit_width}")
-
-        elif pa.types.is_string(pa_dtype):
+            return pd.api.types.pandas_dtype(f"Int{pa_dtype.bit_width}")
+        if pa.types.is_string(pa_dtype):
             return pd.StringDtype()
-
-        else:
-            return pa_dtype.to_pandas_dtype()
-
-    # ------------------------------------------------------------------------------#
-    ## Select PHY or BGC variables
-    def __assign_vars(self):
-        """Select variables in target Argo database"""
-
-        if self.db_type in ["PHY", "BGC"]:
-            self.VARS = db_params.params["Argo" + self.db_type].copy()
-        else:
-            raise ValueError("List of variables to read from Argo files not provided.")
-
-        return
+        return pa_dtype.to_pandas_dtype()
 
     # ------------------------------------------------------------------------------#
     ## Assign data mode to each parameter
@@ -328,50 +167,28 @@ class daskTools:
         ds    -- xarray Argo dataset with <PARAM>_DATA_MODE variables
         """
 
-        nparam = ds.sizes["N_PARAM"]
-        nprof = ds.sizes["N_PROF"]
-        nlevels = ds.sizes["N_LEVELS"]
-        for v in self.VARS:
-            if "_DATA_MODE" in v:
-                ds[v] = xr.DataArray(
-                    np.full((nprof, nlevels), "", dtype=str),
-                    dims=["N_PROF", "N_LEVELS"],
-                )
+        shape = (ds.sizes["N_PROF"], ds.sizes["N_LEVELS"])
+        modes = {
+            v: np.full(shape, "", dtype=str) for v in self.VARS if "_DATA_MODE" in v
+        }
+        dims = ["N_PROF", "N_PARAM"]
+        params = ds["PARAMETER"].isel(N_CALIB=0).transpose(*dims).values
+        data_modes = ds["PARAMETER_DATA_MODE"].transpose(*dims).values
+        skipped = {}  # ordered set
+        for (j, p), param in np.ndenumerate(params):
+            name = str(param).strip() + "_DATA_MODE"
+            mode = str(data_modes[j, p]).strip()
+            if name in modes and len(mode) > 1:
+                raise ValueError("Data mode should be a one-character long string.")
+            if name in modes:
+                modes[name][j, :] = mode
+            elif name != "_DATA_MODE":
+                skipped[name] = None
 
-        parameter = ds["PARAMETER"].isel(N_CALIB=0)
-        skipped_params = []
-        for p in range(nparam):
-            for j in range(nprof):
-
-                param_name = str(parameter.isel(N_PARAM=p, N_PROF=j).values).strip()
-                if len(param_name) < 1:
-                    continue
-
-                param_data_mode_name = param_name + "_DATA_MODE"
-                if param_data_mode_name not in self.VARS:
-                    if param_data_mode_name not in skipped_params:
-                        skipped_params.append(param_data_mode_name)
-                    continue
-
-                data_mode = str(
-                    ds["PARAMETER_DATA_MODE"].isel(N_PARAM=p, N_PROF=j).values
-                ).strip()
-                if len(data_mode) > 1:
-                    raise ValueError("Data mode should be a one-character long string.")
-
-                for k in range(nlevels):
-                    ds[param_data_mode_name][j, k] = data_mode
-
-        if len(skipped_params) > 0:
+        for v, mode in modes.items():
+            ds[v] = xr.DataArray(mode, dims=["N_PROF", "N_LEVELS"])
+        if skipped:
             print(
-                "The following parameters were not found in the target variables to be converted, its <PARAM>_DATA_MODE has not been created: "
+                f"Target variables miss, so no <PARAM>_DATA_MODE for: {list(skipped)}"
             )
-            print(skipped_params)
-
         return ds
-
-
-##########################################################################
-
-if __name__ == "__main__":
-    test = daskTools()

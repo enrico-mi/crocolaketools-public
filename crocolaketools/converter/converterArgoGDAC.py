@@ -8,16 +8,9 @@
 ## @date Tue 11 Feb 2025
 
 ##########################################################################
-import dask
-import dask.dataframe as dd
-from dask.distributed import Client
-import numpy as np
-import pandas as pd
-from pathlib import Path
-import pyarrow as pa
 import time
-import xarray as xr
-from crocolaketools import db_params
+from pathlib import Path
+from dask.distributed import Client
 from crocolaketools.converter.converter import Converter
 from crocolaketools.converter.dask_tools import daskTools
 from crocolaketools.config import config_paths as cfgp
@@ -30,43 +23,9 @@ DEFAULT_CHUNK_SIZE = 1000
 
 
 class ConverterArgoGDAC(Converter):
-    """class ConverterSprayGliders: methods to generate parquet schemas for
-    Spray Gliders netCDF files
-
+    """class ConverterArgoGDAC: methods to convert the Argo GDAC netCDF files
+    to parquet; it is not instantiated, see convert_dask_tools
     """
-
-    # ------------------------------------------------------------------ #
-    # Constructors/Destructors                                           #
-    # ------------------------------------------------------------------ #
-
-    def __init__(
-        self,
-        flists=None,
-        metadata=None,
-        db_types=None,
-        outdir_parquet=None,
-        schema_path=None,
-        db=None,
-    ):
-        if not db == "ARGO-GDAC":
-            raise ValueError("Database must be ARGO-GDAC.")
-
-        if flists is None:
-            raise ValueError("flists should contain two lists.")
-        self.flist_phy = flists[0]
-        self.flist_bgc = flists[1]
-
-        self.metadata_phy = metadata[0]
-        self.metadata_bgc = metadata[1]
-
-        self.db_types = db_types
-
-        self.outdir_parquet = None if outdir_parquet is None else Path(outdir_parquet)
-        self.schema_path = None if schema_path is None else Path(schema_path)
-
-    # ------------------------------------------------------------------ #
-    # Methods                                                            #
-    # ------------------------------------------------------------------ #
 
     ## Convert series of argo files
     @staticmethod
@@ -102,74 +61,43 @@ class ConverterArgoGDAC(Converter):
                           (default: chunk_size in datasets.yaml, else 1000)
         """
 
-        flist_phy = flists[0]
-        flist_bgc = flists[1]
-
-        metadata_phy = metadata[0]
-        metadata_bgc = metadata[1]
-
-        for k in range(len(db_names)):
-
+        for db_name in db_names:
             start_time = time.time()
-
-            db_name = db_names[k].upper()
+            db_name = db_name.upper()
+            k = ["PHY", "BGC"].index(db_name)
             print("Converting " + db_name + " database...")
-            genSchema = generateSchema(outdir=schema_path, db=db_name)
-            schema_fname = genSchema.schema_fname
-            print("Schema file for " + db_name + " database: " + str(schema_fname))
-
-            if db_name == "PHY":
-                flist = flist_phy
-                metadata = metadata_phy
-            elif db_name == "BGC":
-                flist = flist_bgc
-                metadata = metadata_bgc
+            schema_fname = generateSchema(outdir=schema_path, db=db_name).schema_fname
 
             db_key = "ARGO-GDAC_" + db_name
-            if chunk_size is None:
-                chunk = cfgp.get_config_paths_db_dict(db_key).get(
-                    "chunk_size", DEFAULT_CHUNK_SIZE
-                )
-            else:
-                chunk = chunk_size
+            chunk = chunk_size or cfgp.get_config_paths_db_dict(db_key).get(
+                "chunk_size", DEFAULT_CHUNK_SIZE
+            )
 
-            # convert metadata
-            if len(metadata) > 0:
-                metadata_dir = Path(outdir_parquet) / "metadata"
-                metadata_dir.mkdir(parents=True, exist_ok=True)
-                parquet_filename = metadata_dir / (
-                    "Argo" + db_name + "_metadata.parquet"
+            if len(metadata[k]) > 0:
+                fname = (
+                    Path(outdir_parquet)
+                    / "metadata"
+                    / f"Argo{db_name}_metadata.parquet"
                 )
-                metadata.to_parquet(parquet_filename)
-                print("Metadata stored to " + str(parquet_filename) + ".")
+                fname.parent.mkdir(parents=True, exist_ok=True)
+                metadata[k].to_parquet(fname)
 
+            active_client = client
             if client is None:
                 cluster = cfgp.get_config_cluster_db_dict(cluster_key or db_key)
                 print("Cluster settings for " + db_name + ": " + str(cluster))
                 active_client = Client(**cluster)
-                close_client = True
-            else:
-                active_client = client
-                close_client = False
-
             try:
-                daskConverter = daskTools(
+                daskTools(
                     db_type=db_name,
                     out_dir=outdir_parquet,
-                    flist=flist,
+                    flist=flists[k],
                     schema_path=schema_fname,
                     chunk=chunk,
-                )
-
-                daskConverter.convert_to_parquet()
+                ).convert_to_parquet()
             finally:
-                if close_client:
+                if client is None:
                     active_client.shutdown()
 
             elapsed_time = time.time() - start_time
             print("Time to convert " + db_name + " database: " + str(elapsed_time))
-
-
-##########################################################################
-if __name__ == "__main__":
-    ConverterArgoGDAC()
