@@ -275,21 +275,14 @@ class Converter:
             yield ds
 
     # ------------------------------------------------------------------------------#
-    ## Read a single csv file into a dask dataframe
+    ## Read a single file into a dask dataframe
     def read_to_ddf(self, flist=None, lock=None):
+        """Read the only file in flist with read_to_df"""
         if len(flist) > 1:
             raise ValueError(
                 f"{self.db} database must be read from a single file. Please check your input."
             )
         return self.read_to_df(flist[0], lock)
-
-    def read_csv(self, filename, **kwargs):
-        """Read csv file (default: DEFAULT_FILE) relative to input_path"""
-        input_fname = self.input_path / (filename or self.DEFAULT_FILE)
-        print(f"Reading {self.db} file: ", input_fname)
-        # low_memory=False as these are small databases
-        kwargs |= dict(assume_missing=True, header=0, low_memory=False, delimiter=",")
-        return dd.read_csv(input_fname, dtype_backend="pyarrow", **kwargs)
 
     # ------------------------------------------------------------------------------#
     ## Guess schema

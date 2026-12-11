@@ -12,7 +12,7 @@ import dask.dataframe as dd
 import numpy as np
 import pandas as pd
 from crocolaketools import db_params
-from crocolaketools.converter.converter import Converter
+from crocolaketools.converter.converterCSV import ConverterCSV
 
 ##########################################################################
 
@@ -25,24 +25,21 @@ def cast_hash(df, cols):
     return pd.util.hash_pandas_object(concat, index=False).astype("int64")
 
 
-class ConverterGLODAP(Converter):
+class ConverterGLODAP(ConverterCSV):
     """class ConverterGLODAP: methods to generate parquet schemas for
     GLODAP database
     """
 
     DB = "GLODAP"
     DEFAULT_FILE = "GLODAPv3_Merged_Master_File.csv"
+    CSV_KWARGS = {"dtype": {"ph_scale": "string[pyarrow]"}}
 
     # ------------------------------------------------------------------------------#
-    ## Read file to convert into a pandas dataframe
-    def read_to_df(self, filename=None, lock=None):
-        """Read file (default: GLODAPv3_Merged_Master_File.csv) into a
-        standardized dask dataframe"""
-
-        ddf = self.read_csv(filename, dtype={"ph_scale": "string[pyarrow]"})
-        # GLODAPv2 prefixes its columns with G2
+    ## Rename legacy columns
+    def prepare_csv(self, ddf):
+        """GLODAPv2 prefixes its columns with G2: remove the prefix"""
         legacy = [c for c in ddf.columns if c.startswith("G2") and c[2:] not in ddf]
-        return self.standardize_data(ddf.rename(columns={c: c[2:] for c in legacy}))
+        return ddf.rename(columns={c: c[2:] for c in legacy})
 
     # ------------------------------------------------------------------------------#
     ## Convert parquet schema to pandas

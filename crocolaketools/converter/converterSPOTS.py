@@ -1,24 +1,18 @@
 import numpy as np
 import pandas as pd
 from crocolaketools import db_params
-from crocolaketools.converter.converter import Converter
+from crocolaketools.converter.converterCSV import ConverterCSV
 
 #######################################################################################################
 
 PROFILE_COLS = ["TimeSeriesSite", "CRUISE", "STNNBR", "CASTNO"]
 
 
-class ConverterSPOTS(Converter):
+class ConverterSPOTS(ConverterCSV):
     """class ConverterSPOTS: methods to generate parquet schemas for SPOTS database"""
 
     DB = "SPOTS"
     DEFAULT_FILE = "spots.csv"
-
-    # -------------------------------------------------------------------------------------------------------------#
-    ## Read file to convert into a pandas dataframe
-    def read_to_df(self, filename=None, lock=None):
-        """Read file (default: spots.csv) into a standardized dask dataframe"""
-        return self.standardize_data(self.read_csv(filename))
 
     # -------------------------------------------------------------------------------------------------------------#
     ## Convert parquet schema to pandas
