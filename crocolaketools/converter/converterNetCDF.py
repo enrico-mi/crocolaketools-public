@@ -10,16 +10,16 @@
 ##########################################################################
 import functools
 import warnings
-from pathlib import Path
 
 import dask
 import xarray as xr
+from dask.distributed import Lock
 
-from crocolaketools.converter.converter import Converter, hold_lock, warn_if_no_lock
+from crocolaketools.converter.converter import Converter
 
 ##########################################################################
 
-# progress messages of the long-running split_and_convert
+# progress messages of the long-running convert
 print = functools.partial(print, flush=True)
 
 
@@ -59,29 +59,32 @@ class ConverterNetCDF(Converter):
     """class ConverterNetCDF: base class for databases distributed as netCDF
     files
 
-    Each file is read with xarray in a delayed task (dataset_to_df), the
-    resulting pandas dataframe is processed in another delayed task
-    (process_df), and all are gathered in one dask dataframe. Subclasses set:
+    convert() is the only conversion path. It splits each file along SPLIT_DIM
+    into pieces of at most split_size, reads each piece into a pandas
+    dataframe (dataset_to_df) and processes it (process_df) in dask tasks,
+    and gathers all pieces in one dask dataframe. A file that fits in one
+    piece is read in place; the pieces of larger files are written to
+    tmp_path, which is removed at the end. dask does not convert large xarray
+    datasets to dataframes efficiently, so large files must be split.
 
-    ENGINE      -- xarray engine to open the files with
-    OPEN_KWARGS -- extra arguments to xarray.open_dataset
+    Subclasses implement the data transformation only:
 
-    and implement dataset_to_df(ds) and process_df(df, invars), a plain pandas
-    function.
+    dataset_to_df(ds)       -- pandas dataframe of the variables of interest
+                               of the xarray dataset ds, and the list of them
+    process_df(df, invars)  -- the dataframe standardized to CrocoLake
+    file_attrs(ds)          -- optional: values that describe a whole file
+                               (e.g. its first timestamp); dataset_to_df finds
+                               them in ds.attrs of each of the file's pieces
 
-    Large files can be split along one dimension before converting them, as
-    dask does not convert large xarray datasets to dataframes efficiently:
+    and describe the files:
 
+    ENGINE             -- xarray engine to open the files with
+    OPEN_KWARGS        -- extra arguments to xarray.open_dataset
     SPLIT_DIM          -- dimension to split the files along (None: the files
-                          cannot be split)
+                          are never split)
     SPLIT_SIZE_KEY     -- datasets.yaml key with the size of each piece
     DEFAULT_SPLIT_SIZE -- size of each piece when datasets.yaml does not set
                           one; None does not split the files
-
-    When the files are split, split_and_convert() writes the pieces to
-    tmp_path, converts them and removes tmp_path. Values that describe a whole
-    file (e.g. its first timestamp) must be computed before splitting, in
-    file_attrs(ds); they are stored as global attributes of each piece.
     """
 
     ENGINE = "netcdf4"
@@ -94,61 +97,40 @@ class ConverterNetCDF(Converter):
         super().__init__(config, db_type)
         # Converter.__init__ fills config from datasets.yaml, so read after it
         self.split_size = self.config.get(self.SPLIT_SIZE_KEY, self.DEFAULT_SPLIT_SIZE)
+        # True while tmp_path holds pieces written by this converter
+        self.tmp_created = False
 
     # ------------------------------------------------------------------------------#
-    ## Read netcdf files and convert them to dask dataframe
-    def read_to_ddf(self, flist=None, lock=None, path=None):
-        """Read list of netCDF files in path (default: tmp_path if the files are
-        split, input_path otherwise) into a dask dataframe of processed data"""
-        check_nc(flist)
-        process = dask.delayed(self.process_df)
-        return self.read_delayed(flist, lock, process, path=path)
+    ## Convert files
+    def convert(self, filenames=None, between=None):
+        """Convert the netCDF files filenames (default: all in input_path) to
+        parquet.
 
-    # ------------------------------------------------------------------------------#
-    ## Read file to convert into a pandas dataframe
-    @dask.delayed(nout=2)
-    def read_to_df(self, filename=None, lock=None, path=None):
-        """Read file (excluding relative path) in path (default: tmp_path if
-        the files are split, input_path otherwise) into a pandas dataframe;
-        returns the dataframe and the list of variables in it"""
+        between -- optional function called after splitting the files and
+                   before converting them, e.g. to restart the dask client to
+                   free memory
 
-        path = path or (self.tmp_path if self.split_size else None)
-        kwargs = dict(engine=self.ENGINE, **self.OPEN_KWARGS)
-        with self.open_nc(filename, lock, path, **kwargs) as ds:
-            return self.dataset_to_df(ds)
-
-    def dataset_to_df(self, ds):
-        """Return the pandas dataframe of the variables of interest of the
-        xarray dataset ds, and the list of those variables"""
-        raise NotImplementedError
-
-    # ------------------------------------------------------------------------------#
-    ## Split large netcdf files
-    def split_and_convert(self, flist=None, lock=None, between=None):
-        """Split files (default: all in input_path) into tmp_path, convert the
-        pieces and remove tmp_path.
-
-        between -- optional function called after splitting and before
-                   converting, e.g. to restart the dask client to free memory
-
-        On failure, tmp_path is removed if this call created it, and the
-        original exception is raised.
+        tmp_path is removed at the end if this call created it, also on
+        failure; then the original exception is raised.
         """
 
-        # on failure, remove tmp_path only if this run created it
-        tmp_existed = self.tmp_path.exists()
+        if filenames is None:
+            filenames = sorted(p.name for p in self.input_path.iterdir())
+        elif isinstance(filenames, str):
+            filenames = [filenames]
+        check_nc(filenames)
+
         try:
-            print("Creating temporary files...")
-            self.prepare_data(flist, lock)
-            print("Temporary files created.")
+            pieces = self.split_files(filenames)
             if between is not None:
                 between()
-            print("Converting temporary files to parquet...")
-            self.convert(filepath=self.tmp_path)
-        except BaseException as e:
-            # FileExistsError: another run created tmp_path meanwhile
-            created_here = not tmp_existed and not isinstance(e, FileExistsError)
-            if created_here and self.tmp_path.exists():
+            # created after between, which may replace the dask client
+            ddf = self.read_delayed(pieces, Lock(), dask.delayed(self.process_df))
+            if self.add_derived_vars:
+                ddf = self.add_derived_variables(ddf)
+            self.finalize_and_store(ddf, sort=True)
+        except BaseException:
+            if self.tmp_created:
                 print(f"{self.db_type} conversion failed, removing temporary files...")
                 # keep the original exception
                 try:
@@ -161,82 +143,91 @@ class ConverterNetCDF(Converter):
                     )
             raise
 
-        print("Temporary files converted to parquet.")
-        print("Removing temporary files...")
-        self.cleanup()
+        if self.tmp_created:
+            print("Removing temporary files...")
+            self.cleanup()
 
-    def prepare_data(self, flist=None, lock=None, split_size=None):
-        """Split each netCDF file in flist (default: all in input_path) along
-        SPLIT_DIM into pieces of split_size (default: self.split_size) and
-        save them in tmp_path
+    # ------------------------------------------------------------------------------#
+    ## Read a piece of a file into a pandas dataframe
+    @dask.delayed(nout=2)
+    def read_to_df(self, piece, lock=None):
+        """Read piece, a (path, attrs) pair from split_files, into a pandas
+        dataframe; returns the dataframe and the list of variables in it"""
 
-        Arguments:
-        flist -- list of files to process
-        lock -- dask lock to use for concurrency
-        split_size -- size of each piece along SPLIT_DIM
+        path, attrs = piece
+        kwargs = dict(engine=self.ENGINE, **self.OPEN_KWARGS)
+        with self.open_nc(path.name, lock, path.parent, **kwargs) as ds:
+            ds.attrs.update(attrs)
+            return self.dataset_to_df(ds)
+
+    def dataset_to_df(self, ds):
+        """Return the pandas dataframe of the variables of interest of the
+        xarray dataset ds, and the list of those variables"""
+        raise NotImplementedError
+
+    def process_df(self, df, invars):
+        """Return the pandas dataframe df, with variables invars, standardized
+        to the CrocoLake schema"""
+        raise NotImplementedError
+
+    def file_attrs(self, ds):
+        """Values that describe the whole file of the dataset ds (opened with
+        decode_times=False), added to ds.attrs of each of its pieces before
+        dataset_to_df; default: none"""
+        return {}
+
+    # ------------------------------------------------------------------------------#
+    ## Split files into pieces
+    def split_files(self, flist):
+        """Split each netCDF file in flist (names in input_path) along
+        SPLIT_DIM into pieces of at most split_size.
+
+        Returns the pieces as (path, attrs) pairs, attrs being file_attrs of
+        the whole file. A file that fits in one piece is its own piece, read
+        in place; the pieces of larger files are written to tmp_path.
         """
+        return [piece for fname in flist for piece in self.split_file(fname)]
 
-        if self.SPLIT_DIM is None:
-            raise ValueError(f"{self.db} files cannot be split.")
+    def split_file(self, filename):
+        """Pieces of the netCDF file filename in input_path, see split_files"""
+
+        path = self.input_path / filename
+        # decode_times=False: xarray >= 2025.1.2 fails to encode all-NaT
+        # pieces; read_to_df decodes the times
+        kwargs = dict(cache=False, engine=self.ENGINE, decode_times=False)
+        with xr.open_dataset(path, **kwargs) as ds:
+            attrs = self.file_attrs(ds)
+            n = ds.sizes[self.SPLIT_DIM] if self.SPLIT_DIM is not None else 0
+            size = self.split_size
+            if self.SPLIT_DIM is None or not size or n <= size:
+                return [(path, attrs)]
+
+            self.make_tmp_path()
+            print(f"Splitting {filename} into pieces of {size} {self.SPLIT_DIM}...")
+            for var_name, key in repair_str_attrs(ds):
+                where = "global" if var_name is None else var_name
+                print(f"Repaired non-UTF-8 attribute {where}:{key} in {filename}")
+            pieces = []
+            for j, start in enumerate(range(0, n, size)):
+                piece = self.tmp_path / f"{filename[:-3]}_chunk_{j}.nc"
+                ds_piece = ds.isel({self.SPLIT_DIM: slice(start, start + size)})
+                ds_piece.load().to_netcdf(piece, engine="netcdf4")
+                pieces.append((piece, attrs))
+        return pieces
+
+    def make_tmp_path(self):
+        """Create tmp_path, unless this converter already did; refuse to use a
+        tmp_path that exists, as it may hold another run's pieces"""
+
+        if self.tmp_created:
+            return
         if self.tmp_path.exists():
             raise ValueError(
                 f"Temporary path {self.tmp_path} already exists. Please remove it before proceeding."
             )
+        # FileExistsError if another run created it meanwhile
         self.tmp_path.mkdir(parents=True)
-        warn_if_no_lock(lock)
-        if flist is None:
-            flist = [p.name for p in self.input_path.iterdir()]
-        check_nc(flist)
-        for fname in flist:
-            self.prepare_nc(fname, lock, split_size)
-
-    def prepare_nc(self, filename, lock, split_size=None):
-        """Split a netCDF file (excluding relative path) into pieces of
-        split_size along SPLIT_DIM"""
-
-        # decode_times=False: xarray >= 2025.1.2 fails to encode all-NaT
-        # pieces; read_to_df decodes the times
-        kwargs = dict(cache=False, engine=self.ENGINE, decode_times=False)
-        input_fname = self.input_path / filename
-        with xr.open_dataset(input_fname, **kwargs) as ds:
-            dims = list(ds.sizes)
-        # one dask chunk per piece, and no chunking along the other dimensions
-        size = split_size or self.split_size
-        chunks = dict.fromkeys(dims, -1) | {self.SPLIT_DIM: size}
-        ds = xr.open_dataset(input_fname, chunks=chunks, **kwargs)
-        for var_name, key in repair_str_attrs(ds):
-            where = "global" if var_name is None else var_name
-            print(f"Repaired non-UTF-8 attribute {where}:{key} in {filename}")
-        with hold_lock(lock, filename):
-            ds.attrs.update(self.file_attrs(ds))
-
-        chunk_end = 0
-        for j, size in enumerate(ds.chunks[self.SPLIT_DIM]):
-            chunk_end += size
-            self.store_chunks(
-                ds, j, chunk_end - size, chunk_end, filename, self.tmp_path, lock
-            )
-        ds.close()
-
-    def file_attrs(self, ds):
-        """Values that describe the whole file of the dataset ds (opened with
-        decode_times=False), stored as global attributes of each of its
-        pieces; default: none. Compute them with scheduler="synchronous"."""
-        return {}
-
-    def store_chunks(self, ds, j, chunk_init, chunk_end, filename, tmp_path, lock):
-        """Store j-th piece, [chunk_init, chunk_end) along SPLIT_DIM, of the
-        (chunked) xarray dataset ds read from filename to tmp_path"""
-
-        chunk_filepath = Path(tmp_path) / f"{filename[:-3]}_chunk_{j}.nc"
-        # hold lock to avoid concurrency issues on ds; load into memory the
-        # slice of ds that corresponds to chunk, pinned to the synchronous
-        # scheduler so it stays local and the open file handle in ds is never
-        # serialized to a worker
-        with hold_lock(lock, filename):
-            ds_tmp = ds.isel({self.SPLIT_DIM: slice(chunk_init, chunk_end)})
-            ds_tmp = ds_tmp.compute(scheduler="synchronous")
-            ds_tmp.to_netcdf(chunk_filepath, engine="netcdf4")
+        self.tmp_created = True
 
     def cleanup(self):
         """Remove all content in temporary folders"""
@@ -246,3 +237,4 @@ class ConverterNetCDF(Converter):
             f.unlink()
         # not os.removedirs: it also removes empty parents
         self.tmp_path.rmdir()
+        self.tmp_created = False

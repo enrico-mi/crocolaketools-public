@@ -37,12 +37,6 @@ class GoldenTarget(NamedTuple):
     tolerant_columns: List[
         str
     ]  # compared with atol=1e-10, rtol=1e-10; all others exact
-    # SprayGliders only: it has no convert() override, so the base class's
-    # generic convert() would try to read straight from tmp_path -- it needs
-    # prepare_data() run first to chunk input_path's files into tmp_path, then
-    # convert(filenames=<chunk files>). Set to the chunk_profile to use when
-    # this two-phase flow is required; leave None everywhere else.
-    chunk_profile: Optional[int] = None
     # Alias to run the same converter under a different cluster_key and compare
     # against another entry's golden files; golden_name points at the directory
     # under tests/golden/ to compare against.
@@ -60,7 +54,6 @@ GOLDEN_REGISTRY = [
         "PHY",
         "TESTS",
         ["PRES"] + GSW_COLUMNS,
-        chunk_profile=20,
     ),
     GoldenTarget(
         "SPRAY_BGC",
@@ -68,7 +61,6 @@ GOLDEN_REGISTRY = [
         "BGC",
         "TESTS",
         ["PRES"] + GSW_COLUMNS,
-        chunk_profile=20,
     ),
     GoldenTarget(
         "Saildrones_PHY", ConverterSaildrones, "PHY", "TESTS", ["PRES"] + GSW_COLUMNS
@@ -109,7 +101,6 @@ class DataTarget(NamedTuple):
     config_key: str  # crocolaketools/config/datasets.yaml key
     db_type: str  # "PHY" or "BGC"
     converter_cls: Optional[Type]  # None: built with daskTools, not a Converter
-    chunk_profile: Optional[int] = None  # see GoldenTarget.chunk_profile
     nc_suffix: Optional[str] = None  # daskTools targets only
 
 
@@ -120,8 +111,8 @@ DATA_REGISTRY = [
     DataTarget("ARGO-GDAC_BGC", "BGC", None, nc_suffix="_Sprof.nc"),
     DataTarget("GLODAP_PHY", "PHY", ConverterGLODAP),
     DataTarget("GLODAP_BGC", "BGC", ConverterGLODAP),
-    DataTarget("SprayGliders_PHY", "PHY", ConverterSprayGliders, chunk_profile=20),
-    DataTarget("SprayGliders_BGC", "BGC", ConverterSprayGliders, chunk_profile=20),
+    DataTarget("SprayGliders_PHY", "PHY", ConverterSprayGliders),
+    DataTarget("SprayGliders_BGC", "BGC", ConverterSprayGliders),
     DataTarget("Saildrones_PHY", "PHY", ConverterSaildrones),
     DataTarget("Saildrones_BGC", "BGC", ConverterSaildrones),
     DataTarget("OleanderXBT_PHY", "PHY", ConverterOleanderXBT),

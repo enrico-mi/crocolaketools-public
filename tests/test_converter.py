@@ -1331,17 +1331,16 @@ class TestConverterArgoGDACCluster:
 
 
 ####################################################################################################
-class TestSprayGlidersChunkProfile:
-    """chunk_profile comes from datasets.yaml, overridable per call."""
+class TestSprayGlidersSplitSize:
+    """The Spray split size comes from chunk_profile in datasets.yaml, else
+    from DEFAULT_SPLIT_SIZE."""
 
     def test_default_comes_from_config(self):
         converter = ConverterSprayGliders(db_type="PHY")
         expected = cfgp.get_config_paths_db_dict("SprayGliders_PHY")["chunk_profile"]
-        assert converter.chunk_profile == expected
+        assert converter.split_size == expected
 
-    def test_absent_from_config_falls_back_to_the_module_default(self, monkeypatch):
-        import crocolaketools.converter.converterSprayGliders as mod
-
+    def test_absent_from_config_falls_back_to_the_class_default(self, monkeypatch):
         real = cfgp.get_config_paths_db_dict
 
         def without_chunk_profile(db_name):
@@ -1354,8 +1353,8 @@ class TestSprayGlidersChunkProfile:
             without_chunk_profile,
         )
         assert (
-            ConverterSprayGliders(db_type="PHY").chunk_profile
-            == mod.DEFAULT_CHUNK_PROFILE
+            ConverterSprayGliders(db_type="PHY").split_size
+            == ConverterSprayGliders.DEFAULT_SPLIT_SIZE
         )
 
 

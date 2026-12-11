@@ -10,14 +10,9 @@
 ##########################################################################
 import pandas as pd
 from crocolaketools import db_params
-from crocolaketools.converter.converterNetCDF import ConverterNetCDF, repair_str_attrs
+from crocolaketools.converter.converterNetCDF import ConverterNetCDF
 
 ##########################################################################
-
-#: Profiles per netCDF chunk when datasets.yaml does not say.
-DEFAULT_CHUNK_PROFILE = 5000
-
-__all__ = ["ConverterSprayGliders", "DEFAULT_CHUNK_PROFILE", "repair_str_attrs"]
 
 
 class ConverterSprayGliders(ConverterNetCDF):
@@ -25,32 +20,14 @@ class ConverterSprayGliders(ConverterNetCDF):
     Spray Gliders netCDF files
 
     The files are large: they are split along profile into pieces of
-    chunk_profile profiles (datasets.yaml) with prepare_data, or with
-    split_and_convert that also converts the pieces and removes them.
+    chunk_profile profiles (datasets.yaml, default 5000).
     """
 
     DB = "SprayGliders"
     ENGINE = "h5netcdf"
     SPLIT_DIM = "profile"
     SPLIT_SIZE_KEY = "chunk_profile"
-    DEFAULT_SPLIT_SIZE = DEFAULT_CHUNK_PROFILE
-
-    @property
-    def chunk_profile(self):
-        """Profiles per piece (the split size)"""
-        return self.split_size
-
-    @chunk_profile.setter
-    def chunk_profile(self, value):
-        self.split_size = value
-
-    # ------------------------------------------------------------------------------#
-    ## Split large netcdf files
-    def prepare_data(self, flist=None, lock=None, chunk_profile=None):
-        """Split each netCDF file in flist (default: all in input_path) into
-        pieces of chunk_profile profiles (default: chunk_profile in
-        datasets.yaml, else 5000) saved in tmp_path"""
-        super().prepare_data(flist, lock, chunk_profile)
+    DEFAULT_SPLIT_SIZE = 5000
 
     # ------------------------------------------------------------------------------#
     ## Read dataset into a pandas dataframe

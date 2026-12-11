@@ -178,23 +178,22 @@ assumptions:
   numbering, and complex global Dask operations for progressive IDs. Good
   precedent for casts and per-platform/profile-number semantics.
 - **SprayGliders:** large NetCDF files are split along the profile dimension
-  into temporary NetCDF files (`SPLIT_DIM = "profile"`, `chunk_profile` in
-  `datasets.yaml`) by `ConverterNetCDF.split_and_convert()`, which also
-  converts the pieces and removes them. `scripts/spray2parquet.py` passes a
-  function that restarts the dask client between splitting and converting, to
-  free memory. `call_guess_schema` is enabled because data is built from
+  (`SPLIT_DIM = "profile"`, `chunk_profile` in `datasets.yaml`) by
+  `ConverterNetCDF.convert()`, which writes the pieces to `tmp_path` and
+  removes them at the end. `scripts/spray2parquet.py` passes a function
+  (`between`) that restarts the dask client between splitting and converting,
+  to free memory. `call_guess_schema` is enabled because data is built from
   delayed pandas results.
-- **Saildrones:** to limit memory, the files can be split along `row` by
-  setting `split_size` in `datasets.yaml` (default: not split). Multiple sensor columns can
-  map to one CrocoLake variable and are merged with `merge_sources()`. Sensor depths are defined by
-  `Saildrones_depth_map`, observations are reshaped to long depth records, and
-  `DOXY` uses a configured unit conversion. Its cycle number is derived from
-  mission start year, computed for the whole file before splitting
+- **Saildrones:** the files can be split along `row` by setting `split_size`
+  in `datasets.yaml` (default: not split). Multiple sensor columns can map to
+  one CrocoLake variable and are merged with `merge_sources()`. Sensor depths
+  are defined by `Saildrones_depth_map`, observations are reshaped to long
+  depth records, and `DOXY` uses a configured unit conversion. Its cycle
+  number is derived from mission start year, computed for the whole file
   (`file_attrs()`), and is not a generic cast counter; verify whether that
   source-specific convention is appropriate before reusing it.
-- **OleanderXBT:** delayed NetCDF processing is simpler, but still requires
-  locks, explicit resource cleanup, pressure calculation from depth, and
-  removal of rows without temperature. Its source trajectory/profile fields
+- **OleanderXBT:** the simplest NetCDF converter: pressure calculation from
+  depth and removal of rows without temperature. Its source trajectory/profile fields
   provide the platform/cycle identity.
 - **SPOTS:** single CSV with both PHY and BGC variables, source WOCE flags,
   precision/accuracy error fields, and profile keys composed from site, cruise,
@@ -216,16 +215,16 @@ replacement before calling the base conversion path.
 
 For NetCDF converters using `dask.delayed`:
 
-- subclass `ConverterNetCDF`: its `read_to_ddf()` gathers the delayed results
-  with `self.read_delayed(flist, lock, dask.delayed(self.process_df))`, so
-  `process_df` is a plain pandas function, and its delayed
-  `read_to_df()` opens each dataset with
+- subclass `ConverterNetCDF` and implement only `dataset_to_df(ds)`,
+  `process_df(df, invars)` (a plain pandas function: the base class runs it
+  in a dask task) and, if needed, `file_attrs(ds)`; its `convert()` splits
+  the files, opens each piece with
   `with self.open_nc(filename, lock, ...) as ds:`, which holds the lock while
-  the file is open, releases it on errors, and closes the dataset, and passes
-  it to your `dataset_to_df(ds)`;
+  the file is open, releases it on errors, and closes the dataset, and
+  removes the temporary pieces;
 - if the lock is not acquired within `LOCK_TIMEOUT` seconds, `open_nc` raises
   `TimeoutError` instead of skipping the file; use `hold_lock()` for other
-  shared operations that need a lock (see `ConverterNetCDF.store_chunks`);
+  shared operations that need a lock;
 - return both the pandas dataframe and the variables actually read when
   downstream processing needs source-variable metadata;
 - provide Dask metadata when custom partition functions cannot infer it;

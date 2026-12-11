@@ -8,7 +8,7 @@
 ## @date Wed 30 Oct 2024
 
 ##########################################################################
-from dask.distributed import Client, Lock
+from dask.distributed import Client
 
 from crocolaketools.config import config_paths as cfgp
 from crocolaketools.converter.converterSprayGliders import ConverterSprayGliders
@@ -35,7 +35,7 @@ def _convert_db_type(
         client.shutdown()
         client = Client(**cfgp.get_config_cluster_db_dict("SPRAY_GLIDERS"))
 
-    converter.split_and_convert(lock=Lock(), between=restart_client)
+    converter.convert(between=restart_client)
     print(db_type + " files converted to parquet.")
     del converter
     print("done.")

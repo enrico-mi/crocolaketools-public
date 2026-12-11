@@ -2,14 +2,12 @@
 
 ## @file test_converterSprayGliders.py
 #
-# Tests for ConverterSprayGliders.prepare_data on a synthetic file with an
-# all-NaT chunk and on a file with UTF-8 bytes in an ASCII attribute, for
-# read_to_df on the old and the product 4.0 layouts, for DATE_UPDATE, and
-# for the tmp_path
-# cleanup in scripts/spray2parquet.py.
+# Tests for splitting Spray files (ConverterNetCDF.split_files) on a synthetic
+# file with an all-NaT chunk and on a file with UTF-8 bytes in an ASCII
+# attribute, for read_to_df on the old and the product 4.0 layouts, for
+# DATE_UPDATE, and for the client restart in scripts/spray2parquet.py.
 #
 ##########################################################################
-import threading
 from unittest.mock import MagicMock, patch
 
 import dask
@@ -20,10 +18,8 @@ import pyarrow as pa
 import pytest
 import xarray as xr
 
-from crocolaketools.converter.converterSprayGliders import (
-    ConverterSprayGliders,
-    repair_str_attrs,
-)
+from crocolaketools.converter.converterNetCDF import repair_str_attrs
+from crocolaketools.converter.converterSprayGliders import ConverterSprayGliders
 import scripts.spray2parquet as s2p
 
 ##########################################################################
@@ -75,12 +71,14 @@ def write_synthetic_spray(path, date_created=DATE_CREATED):
     ds.to_netcdf(path, engine="netcdf4", encoding=encoding)
 
 
-def make_converter(input_dir, tmp_dir):
+def make_converter(input_dir, tmp_dir, split_size=CHUNK_PROFILE):
     """Real ConverterSprayGliders (tests/config/datasets.yaml) pointed at
-    input_dir and tmp_dir."""
+    input_dir and tmp_dir, splitting files into pieces of split_size
+    profiles."""
     converter = ConverterSprayGliders(db_type="phy")
     converter.input_path = input_dir
     converter.tmp_path = tmp_dir
+    converter.split_size = split_size
     return converter
 
 
@@ -95,7 +93,7 @@ def spray_dirs(tmp_path):
 ##########################################################################
 
 
-class TestPrepareDataAllNaT:
+class TestSplitAllNaT:
 
     def test_source_has_all_nat_chunk(self, spray_dirs):
         input_dir, _ = spray_dirs
@@ -105,13 +103,11 @@ class TestPrepareDataAllNaT:
             assert chunk["time_uv"].isnull().all()
             assert np.issubdtype(chunk["time"].dtype, np.datetime64)
 
-    def test_prepare_data_writes_all_nat_chunk(self, spray_dirs):
+    def test_split_writes_all_nat_chunk(self, spray_dirs):
         input_dir, tmp_dir = spray_dirs
         converter = make_converter(input_dir, tmp_dir)
 
-        converter.prepare_data(
-            flist=["Synth.nc"], lock=threading.Lock(), chunk_profile=CHUNK_PROFILE
-        )
+        converter.split_files(["Synth.nc"])
 
         chunk_files = sorted(p.name for p in tmp_dir.iterdir())
         assert chunk_files == [f"Synth_chunk_{j}.nc" for j in range(3)]
@@ -158,14 +154,12 @@ class TestUtf8InAsciiAttr:
         with xr.open_dataset(input_dir / "Synth.nc", engine="h5netcdf") as ds:
             assert ds.attrs["references"] == "Circulation\udce2\udc80\udc94autonomous"
 
-    def test_prepare_data_repairs_attribute(self, spray_dirs):
+    def test_split_repairs_attribute(self, spray_dirs):
         input_dir, tmp_dir = spray_dirs
         write_utf8_in_ascii_attr(input_dir / "Synth.nc")
         converter = make_converter(input_dir, tmp_dir)
 
-        converter.prepare_data(
-            flist=["Synth.nc"], lock=threading.Lock(), chunk_profile=CHUNK_PROFILE
-        )
+        converter.split_files(["Synth.nc"])
 
         for j in range(3):
             with xr.open_dataset(
@@ -241,11 +235,11 @@ def layout_dirs(tmp_path):
 
 
 def read_and_process(converter, fname):
-    lock = threading.Lock()
+    """Split fname into one piece (read in place), read and process it"""
+    [piece] = converter.split_files([fname])
     with dask.config.set(scheduler="synchronous"):
-        df, invars = converter.read_to_df(fname, lock).compute()
-        out = converter.process_df(df, invars)
-    return df, invars, out
+        df, invars = converter.read_to_df(piece).compute()
+    return df, invars, converter.process_df(df, invars)
 
 
 class TestReadLayouts:
@@ -253,13 +247,9 @@ class TestReadLayouts:
     @pytest.fixture
     def results(self, layout_dirs):
         input_dir, tmp_dir = layout_dirs
-        converter = make_converter(input_dir, tmp_dir)
-        converter.prepare_data(
-            flist=["Old.nc", "New.nc"], lock=threading.Lock(), chunk_profile=N_PROFILE
-        )
+        converter = make_converter(input_dir, tmp_dir, split_size=N_PROFILE)
         return {
-            name: read_and_process(converter, f"{name}_chunk_0.nc")
-            for name in ("Old", "New")
+            name: read_and_process(converter, f"{name}.nc") for name in ("Old", "New")
         }
 
     @pytest.mark.parametrize("name", ["Old", "New"])
@@ -307,11 +297,8 @@ class TestDateUpdateOffset:
         write_synthetic_spray(
             input_dir / "Offset.nc", date_created="2026-11-04T10:18:45-08:00"
         )
-        converter = make_converter(input_dir, tmp_path / "tmp_spray")
-        converter.prepare_data(
-            flist=["Offset.nc"], lock=threading.Lock(), chunk_profile=N_PROFILE
-        )
-        _, _, out = read_and_process(converter, "Offset_chunk_0.nc")
+        converter = make_converter(input_dir, tmp_path / "tmp_spray", N_PROFILE)
+        _, _, out = read_and_process(converter, "Offset.nc")
         assert len(out) > 0
         assert out["DATE_UPDATE"].notna().all()
         assert (out["DATE_UPDATE"] == pd.Timestamp("2026-11-04T18:18:45")).all()
@@ -320,102 +307,26 @@ class TestDateUpdateOffset:
 ##########################################################################
 
 
-class TestConvertDbTypeCleanup:
-    """scripts/spray2parquet.py _convert_db_type removes the tmp_path it
-    created when a step fails."""
+class TestConvertDbTypeClient:
+    """scripts/spray2parquet.py _convert_db_type restarts the dask client
+    between splitting and converting, and returns the new client."""
 
-    def run(self, converter):
+    def test_between_restarts_client(self, spray_dirs):
+        input_dir, tmp_dir = spray_dirs
+        converter = make_converter(input_dir, tmp_dir)
+        converter.convert = MagicMock(side_effect=lambda between: between())
+        old_client = MagicMock()
         with (
             patch.object(s2p, "ConverterSprayGliders", return_value=converter),
-            patch.object(s2p, "Client"),
-            patch.object(s2p, "Lock", side_effect=threading.Lock),
+            patch.object(s2p, "Client") as client_cls,
         ):
-            return s2p._convert_db_type(
-                "PHY", MagicMock(), None, None, None, use_config_file=True
+            client = s2p._convert_db_type(
+                "PHY", old_client, None, None, None, use_config_file=True
             )
 
-    def test_convert_failure_removes_tmp_path(self, spray_dirs):
-        input_dir, tmp_dir = spray_dirs
-        converter = make_converter(input_dir, tmp_dir)
-        converter.chunk_profile = CHUNK_PROFILE
-        converter.convert = MagicMock(side_effect=RuntimeError("convert broke"))
-
-        with pytest.raises(RuntimeError, match="convert broke"):
-            self.run(converter)
-
-        assert not tmp_dir.exists()
-        assert input_dir.is_dir()
-
-    def test_prepare_data_failure_removes_tmp_path(self, spray_dirs):
-        input_dir, tmp_dir = spray_dirs
-        converter = make_converter(input_dir, tmp_dir)
-        converter.store_chunks = MagicMock(side_effect=OSError("disk full"))
-
-        with pytest.raises(OSError, match="disk full"):
-            self.run(converter)
-
-        assert not tmp_dir.exists()
-
-    def test_existing_tmp_path_kept(self, spray_dirs):
-        input_dir, tmp_dir = spray_dirs
-        tmp_dir.mkdir()
-        other_run_file = tmp_dir / "CORC_chunk_0.nc"
-        other_run_file.write_bytes(b"another run")
-        converter = make_converter(input_dir, tmp_dir)
-        converter.cleanup = MagicMock()
-
-        with pytest.raises(ValueError, match="already exists"):
-            self.run(converter)
-
-        converter.cleanup.assert_not_called()
-        assert other_run_file.read_bytes() == b"another run"
-
-    def test_success_still_cleans_up(self, spray_dirs):
-        input_dir, tmp_dir = spray_dirs
-        converter = make_converter(input_dir, tmp_dir)
-        converter.chunk_profile = CHUNK_PROFILE
-        converter.convert = MagicMock()
-
-        self.run(converter)
-
         converter.convert.assert_called_once()
-        assert not tmp_dir.exists()
-
-
-class TestCleanup:
-
-    def test_cleanup_keeps_empty_parent(self, spray_dirs, tmp_path):
-        """cleanup() removes tmp_path only, not a parent left empty."""
-        input_dir, _ = spray_dirs
-        parent = tmp_path / "only_tmp_here"
-        tmp_dir = parent / "tmp_spray"
-        converter = make_converter(input_dir, tmp_dir)
-        converter.prepare_data(
-            flist=["Synth.nc"], lock=threading.Lock(), chunk_profile=CHUNK_PROFILE
-        )
-
-        converter.cleanup()
-
-        assert not tmp_dir.exists()
-        assert parent.is_dir()
-
-    def test_cleanup_error_keeps_original_exception(self, spray_dirs, capsys):
-        """If cleanup() fails after a failed step, the step's exception is
-        raised and the cleanup error is printed as a warning."""
-        input_dir, tmp_dir = spray_dirs
-        converter = make_converter(input_dir, tmp_dir)
-        converter.chunk_profile = CHUNK_PROFILE
-        converter.convert = MagicMock(side_effect=RuntimeError("convert broke"))
-        converter.cleanup = MagicMock(side_effect=OSError("cannot remove"))
-
-        with pytest.raises(RuntimeError, match="convert broke") as exc:
-            TestConvertDbTypeCleanup().run(converter)
-
-        assert exc.value.__context__ is None
-        converter.cleanup.assert_called_once()
-        out = capsys.readouterr().out
-        assert "could not remove temporary path" in out
-        assert "cannot remove" in out
+        old_client.shutdown.assert_called_once()
+        assert client is client_cls.return_value
 
 
 ##########################################################################

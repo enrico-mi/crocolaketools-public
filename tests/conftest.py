@@ -101,7 +101,6 @@ def generated_parquet(tmp_path_factory):
     """
     import shutil
 
-    from dask.distributed import Lock
 
     from crocolaketools.config.config_paths import get_config_paths_field
     from crocolaketools.converter.converterArgoGDAC import ConverterArgoGDAC
@@ -146,17 +145,6 @@ def generated_parquet(tmp_path_factory):
                 continue
 
             converter = target.converter_cls(db_type=target.db_type)
-            if target.chunk_profile is None:
-                converter.convert()
-            else:
-                # prepare_data refuses to run into an existing tmp_path
-                if converter.tmp_path.is_dir():
-                    shutil.rmtree(converter.tmp_path)
-                input_files = [f.name for f in converter.input_path.glob("*.nc")]
-                converter.prepare_data(
-                    flist=input_files, lock=Lock(), chunk_profile=target.chunk_profile
-                )
-                chunk_files = sorted(f.name for f in converter.tmp_path.glob("*.nc"))
-                converter.convert(filenames=chunk_files)
+            converter.convert()
     finally:
         client.close()

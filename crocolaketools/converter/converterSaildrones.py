@@ -17,7 +17,7 @@ from crocolaketools.converter.converterNetCDF import ConverterNetCDF
 
 ##########################################################################
 
-#: global attribute of the split pieces with the mission's first year
+#: attribute of each piece of a file with the mission's first year
 MISSION_START_ATTR = "crocolake_mission_start_year"
 
 
@@ -30,8 +30,8 @@ class ConverterSaildrones(ConverterNetCDF):
     """class ConverterSaildrones: methods to generate parquet schemas for
     Saildrones NetCDF files
 
-    The files can be split along row by setting split_size in datasets.yaml
-    (default: not split); then convert them with split_and_convert.
+    The files are split along row when split_size is set in datasets.yaml
+    (default: not split).
     """
 
     DB = "Saildrones"
@@ -52,9 +52,8 @@ class ConverterSaildrones(ConverterNetCDF):
         invars = list(set(db_params.params["Saildrones"]) & set(ds.data_vars))
         df = pd.DataFrame({var: ds[var].values for var in invars})
         df["wmo_id"] = ds.attrs["wmo_id"]  # use wmo_id as a PLATFORM_NUMBER
-        # a piece of a split file has the year of the whole file
-        start = ds.attrs.get(MISSION_START_ATTR)
-        start = mission_start_year(ds.time) if start is None else int(start)
+        # the year of the whole file, also in a piece of a split file
+        start = ds.attrs[MISSION_START_ATTR]
 
         # CYCLE_NUMBER 0 starts in 2017, and 2020 was skipped (mission pause)
         df["CYCLE_NUMBER"] = start - 2017 + (start >= 2021)
@@ -62,7 +61,7 @@ class ConverterSaildrones(ConverterNetCDF):
 
     def file_attrs(self, ds):
         """The mission's first year, which sets CYCLE_NUMBER"""
-        time = xr.decode_cf(ds[["time"]])["time"].compute(scheduler="synchronous")
+        time = xr.decode_cf(ds[["time"]])["time"]
         return {MISSION_START_ATTR: mission_start_year(time)}
 
     # ------------------------------------------------------------------------------#

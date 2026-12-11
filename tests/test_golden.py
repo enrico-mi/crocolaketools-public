@@ -37,7 +37,6 @@ import numpy as np
 import pandas as pd
 import pyarrow.parquet as pq
 import pytest
-from dask.distributed import Lock
 
 from crocolaketools.converter.dask_tools import daskTools
 from crocolaketools.converter.generate_schema import generateSchema
@@ -100,19 +99,7 @@ def test_golden(golden_target, dask_client, tmp_path, request):
     converter.outdir_pq = tmp_path / "parquet"
     converter.tmp_path = tmp_path / "tmp"
 
-    if golden_target.chunk_profile is not None:
-        # SprayGliders has no convert() override: the base class's generic
-        # convert() reads straight from tmp_path, so the input files must be
-        # chunked into tmp_path first (see golden_registry.GoldenTarget
-        # docstring).
-        input_files = [f.name for f in converter.input_path.glob("*.nc")]
-        converter.prepare_data(
-            flist=input_files, lock=Lock(), chunk_profile=golden_target.chunk_profile
-        )
-        chunk_files = sorted(f.name for f in converter.tmp_path.glob("*.nc"))
-        converter.convert(filenames=chunk_files)
-    else:
-        converter.convert()
+    converter.convert()
 
     actual = dd.read_parquet(converter.outdir_pq).compute()
 

@@ -35,7 +35,7 @@
 #                 to leave it out; required for every database with outdir_pq
 #                 except CROCOLAKE itself
 #   chunk_size: files converted at a time (ARGO-GDAC)
-#   chunk_profile: profiles per netCDF chunk (SprayGliders)
+#   chunk_profile: profiles per netCDF piece (SprayGliders; default: 5000)
 #   split_size: rows per netCDF piece (Saildrones; default: files are not split)
 #   num_procs: download processes (ARGO-GDAC)
 #   num_threads: parallel download threads
