@@ -61,8 +61,7 @@ class ConverterNetCDF(Converter):
 
     Each file is read with xarray in a delayed task (dataset_to_df), the
     resulting pandas dataframe is processed in another delayed task
-    (processor(), by default process_df), and all are gathered in one dask
-    dataframe. Subclasses set:
+    (process_df), and all are gathered in one dask dataframe. Subclasses set:
 
     ENGINE      -- xarray engine to open the files with
     OPEN_KWARGS -- extra arguments to xarray.open_dataset
@@ -102,13 +101,8 @@ class ConverterNetCDF(Converter):
         """Read list of netCDF files in path (default: tmp_path if the files are
         split, input_path otherwise) into a dask dataframe of processed data"""
         check_nc(flist)
-        process = dask.delayed(self.processor())
+        process = dask.delayed(self.process_df)
         return self.read_delayed(flist, lock, process, path=path)
-
-    def processor(self):
-        """Function (df, invars) -> processed pandas dataframe, run in a dask
-        task"""
-        return self.process_df
 
     # ------------------------------------------------------------------------------#
     ## Read file to convert into a pandas dataframe

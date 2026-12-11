@@ -184,9 +184,8 @@ assumptions:
   function that restarts the dask client between splitting and converting, to
   free memory. `call_guess_schema` is enabled because data is built from
   delayed pandas results.
-- **Saildrones:** delayed NetCDF reads may need explicit row chunking for
-  memory control (`process_df_chunked`); the files can also be split along
-  `row` by setting `split_size` in `datasets.yaml`. Multiple sensor columns can
+- **Saildrones:** to limit memory, the files can be split along `row` by
+  setting `split_size` in `datasets.yaml` (default: not split). Multiple sensor columns can
   map to one CrocoLake variable and are merged with `merge_sources()`. Sensor depths are defined by
   `Saildrones_depth_map`, observations are reshaped to long depth records, and
   `DOXY` uses a configured unit conversion. Its cycle number is derived from
@@ -218,7 +217,7 @@ replacement before calling the base conversion path.
 For NetCDF converters using `dask.delayed`:
 
 - subclass `ConverterNetCDF`: its `read_to_ddf()` gathers the delayed results
-  with `self.read_delayed(flist, lock, dask.delayed(self.processor()))`, so
+  with `self.read_delayed(flist, lock, dask.delayed(self.process_df))`, so
   `process_df` is a plain pandas function, and its delayed
   `read_to_df()` opens each dataset with
   `with self.open_nc(filename, lock, ...) as ds:`, which holds the lock while

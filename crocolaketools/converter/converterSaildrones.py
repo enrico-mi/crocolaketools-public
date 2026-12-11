@@ -43,9 +43,6 @@ class ConverterSaildrones(ConverterNetCDF):
         # DOXY is provided in μmol/L and must become μmol/kg
         self.cols_to_convert = {"DOXY": "micromol/L2micromol/kg"}
 
-    def processor(self):
-        return self.process_df_chunked
-
     # ------------------------------------------------------------------------------#
     ## Read dataset into a pandas dataframe
     def dataset_to_df(self, ds):
@@ -67,20 +64,6 @@ class ConverterSaildrones(ConverterNetCDF):
         """The mission's first year, which sets CYCLE_NUMBER"""
         time = xr.decode_cf(ds[["time"]])["time"].compute(scheduler="synchronous")
         return {MISSION_START_ATTR: mission_start_year(time)}
-
-    # ------------------------------------------------------------------------------#
-    ## Process large dataframe in chunks
-    def process_df_chunked(self, df, invars, rows_per_chunk=50000):
-        """Process a large dataframe in chunks of rows_per_chunk rows to manage
-        memory"""
-
-        if len(df) <= rows_per_chunk:
-            return self.process_df(df, invars)
-        chunks = range(0, len(df), rows_per_chunk)
-        return pd.concat(
-            [self.process_df(df[i : i + rows_per_chunk], invars) for i in chunks],
-            ignore_index=True,
-        )
 
     # ------------------------------------------------------------------------------#
     ## Process pandas dataframe to standardize it to CrocoLake schema
