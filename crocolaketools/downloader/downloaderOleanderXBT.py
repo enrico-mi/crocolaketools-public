@@ -69,9 +69,7 @@ class DownloaderURLList(Downloader):
         """
         super().__init__(config or {"db": "OleanderXBT", "db_type": "PHY"})
         self.urls = urls
-        base_dir = (
-            base_dir if base_dir is not None else getattr(self, "input_path", None)
-        )
+        base_dir = getattr(self, "input_path", None) if base_dir is None else base_dir
         self.base_dir = None if base_dir is None else Path(base_dir)
         self.log_file = log_file
         self.num_threads = num_threads
@@ -87,9 +85,7 @@ class DownloaderURLList(Downloader):
         for url in self.urls:
             zip_path = self.base_dir / Path(urlparse(url).path).name
             if not self.overwrite and self._nc_files_exist(zip_path):
-                logging.info(
-                    "NetCDF files for %s already exist, skipping.", zip_path.name
-                )
+                logging.info("%s: NetCDF files exist, skipping.", zip_path.name)
             else:
                 url_path_pairs.append((url, zip_path))
         if not url_path_pairs:
@@ -99,25 +95,20 @@ class DownloaderURLList(Downloader):
         completed, failed = self.download_parallel(
             url_path_pairs, num_threads=self.num_threads, dryrun=self.dryrun
         )
-        for _url, zip_path in [] if self.dryrun else url_path_pairs:
-            if zip_path.is_file():
-                try:
-                    self.unzip_file(zip_path)
-                    logging.info("Extracted %s", zip_path)
-                    print(f"Extracted {zip_path.name}")
-                except Exception as exc:
-                    logging.error("Failed to extract %s: %s", zip_path, exc)
+        zips = [] if self.dryrun else [p for _, p in url_path_pairs if p.is_file()]
+        for zip_path in zips:
+            try:
+                self.unzip_file(zip_path)
+                logging.info("Extracted %s", zip_path)
+            except Exception as exc:
+                logging.error("Failed to extract %s: %s", zip_path, exc)
         return completed, failed
 
     def _nc_files_exist(self, zip_path) -> bool:
         """Return True if the directory of zip_path has .nc files whose names
         start with the year the zip filename starts with."""
-        zip_path = Path(zip_path)
-        year = zip_path.name[:4]
-        return zip_path.parent.is_dir() and any(
-            f.suffix == ".nc" and f.name.startswith(year)
-            for f in zip_path.parent.iterdir()
-        )
+        year = Path(zip_path).name[:4]
+        return any(f.name.startswith(year) for f in Path(zip_path).parent.glob("*.nc"))
 
     # ------------------------------------------------------------------ #
     # OleanderXBT-specific URL building                                  #
@@ -143,10 +134,7 @@ class DownloaderURLList(Downloader):
 
     @staticmethod
     def resolve_urls(
-        url_file: str = None,
-        start_year: int = None,
-        end_year: int = None,
-        base_url: str = OLEANDER_BASE_URL,
+        url_file=None, start_year=None, end_year=None, base_url=OLEANDER_BASE_URL
     ) -> list:
         """Resolve the list of URLs to download based on user arguments:
         - url_file provided: read URLs from file, one per line
@@ -165,15 +153,12 @@ class DownloaderURLList(Downloader):
                 return [url.strip() for url in f if url.strip()]
         if start_year and end_year:
             if start_year < min_year:
-                print(
-                    f"Warning: start year {start_year} is before {min_year}. Adjusting."
-                )
+                print(f"Warning: start year {start_year} < {min_year}, adjusting.")
             years = range(max(start_year, min_year), end_year + 1)
             return DownloaderURLList.build_urls(years, base_url)
 
         print(
-            f"\nWarning: No --url_file or --start_year/--end_year provided. "
-            f"Defaulting to all available years ({min_year}-{max_year})."
+            f"\nWarning: no --url_file or years given; all years ({min_year}-{max_year})."
         )
         if input("Do you want to continue? (y/N): ").strip().lower() != "y":
             print("Download cancelled.")

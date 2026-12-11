@@ -37,12 +37,7 @@ MAX_RETRIES = len(RETRY_BACKOFF)
 CHUNK_SCHEDULE_HOURS = [24, 12, 6]
 
 HTTP_TIMEOUT = (30, 600)  # (connect_timeout, read_timeout) seconds
-RETRYABLE = (
-    rex.HTTPError,
-    rex.ChunkedEncodingError,
-    rex.ConnectionError,
-    rex.ReadTimeout,
-)
+RETRYABLE = (rex.HTTPError, rex.ChunkedEncodingError, rex.ConnectionError, rex.Timeout)
 # formats of the timestamps in the info endpoint
 INFO_TS_FMTS = (ERDDAP_TS_FMT, "%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%d")
 # log level of a chunk that failed with an HTTP status (default: error)
@@ -53,9 +48,8 @@ BOUND_VARS = {"lat": "latitude", "lon": "longitude", "depth": "depth"}
 
 def _http_status(exc):
     """Return the status code of an HTTPError, None for anything else."""
-    if isinstance(exc, rex.HTTPError) and exc.response is not None:
-        return exc.response.status_code
-    return None
+    response = exc.response if isinstance(exc, rex.HTTPError) else None
+    return getattr(response, "status_code", None)
 
 
 class FirstByteGate:
@@ -160,9 +154,7 @@ class DownloaderERDDAP(Downloader):
     @staticmethod
     def _parse_time(ts):
         """Parse an ERDDAP timestamp string into an aware UTC datetime."""
-        if ts is None:
-            return None
-        return datetime.strptime(ts, ERDDAP_TS_FMT).replace(tzinfo=timezone.utc)
+        return ts and datetime.strptime(ts, ERDDAP_TS_FMT).replace(tzinfo=timezone.utc)
 
     @staticmethod
     def _parse_bounds(df: pd.DataFrame) -> dict:
@@ -254,11 +246,8 @@ class DownloaderERDDAP(Downloader):
         self._erddap._dataset_id = dataset_id
         self._erddap.variables = self._request_variables(dataset_id)
         self._erddap.constraints = {}
-        constraints = {}
-        if time_start is not None:
-            constraints["time>="] = time_start.strftime(ERDDAP_TS_FMT)
-        if time_end is not None:
-            constraints["time<="] = time_end.strftime(ERDDAP_TS_FMT)
+        times = {"time>=": time_start, "time<=": time_end}
+        constraints = {k: t.strftime(ERDDAP_TS_FMT) for k, t in times.items() if t}
         constraints.update(self.extra_constraints)
         # pass constraints explicitly, even as an empty dict, so that erddapy
         # does not fall back to stale self.constraints from a previous call
@@ -312,9 +301,8 @@ class DownloaderERDDAP(Downloader):
         info = self._info(dataset_id, "time range")
         if info is None:
             return None
-        times = [
-            self._global_time(info, [f"time_coverage_{s}"]) for s in ("start", "end")
-        ]
+        coverage = ("time_coverage_start", "time_coverage_end")
+        times = [self._global_time(info, [attr]) for attr in coverage]
         if None in times:
             logging.warning("%s: time_coverage_start/end missing.", dataset_id)
             return None
@@ -338,11 +326,8 @@ class DownloaderERDDAP(Downloader):
             return 0, 0
 
         queue, current, no_ts, bounds = self._build_download_queue(dataset_ids)
-        logging.info(
-            f"{'Dry run: ' * self.dryrun}{len(queue)} file(s) to download, {current} "
-            f"already current, {bounds} outside constraint bounds, {no_ts} skipped "
-            "(no server timestamp)."
-        )
+        msg = f"{len(queue)} to download, {current} current, {bounds} out of bounds"
+        logging.info(f"{'Dry run: ' * self.dryrun}{msg}, {no_ts} without timestamp.")
         if self.dryrun:
             logging.info("  " + "\n  ".join(f"{ds}.parquet" for ds in queue))
             return len(queue), 0
@@ -405,14 +390,10 @@ class DownloaderERDDAP(Downloader):
                 return self._download_file(url, local_path, **kwargs)
             except RETRYABLE as exc:
                 status = _http_status(exc)
-                fatal = (
-                    isinstance(exc, rex.HTTPError) and status not in RETRY_STATUS_CODES
-                )
-                if wait is None or fatal:
+                if wait is None or status not in {None, *RETRY_STATUS_CODES}:
                     raise
                 logging.warning(
-                    f"{type(exc).__name__}{f' (HTTP {status})' if status else ''} - "
-                    f"retrying in {wait}s (attempt {attempt + 1}/{MAX_RETRIES}): {url}"
+                    f"{exc!r} - retry {attempt + 1}/{MAX_RETRIES} in {wait}s"
                 )
                 time.sleep(wait)
 
@@ -502,8 +483,7 @@ class DownloaderERDDAP(Downloader):
                     statuses.append(_http_status(future.exception()))
 
         got_413 = 413 in statuses
-        empty_chunks = statuses.count(404)  # windows without data
-        failed_chunks = len(statuses) - empty_chunks
+        failed_chunks = len(statuses) - statuses.count(404)  # 404: window has no data
         if failed_chunks:
             logging.error("%s: %d chunk(s) failed.", dataset_id, failed_chunks)
             return False, got_413
@@ -554,7 +534,6 @@ class DownloaderERDDAP(Downloader):
     @staticmethod
     def _local_timestamp(local_path):
         """Return filesystem mtime as UTC datetime, or None."""
-        local_path = Path(local_path)
-        if not local_path.is_file():
-            return None
-        return datetime.fromtimestamp(local_path.stat().st_mtime, tz=timezone.utc)
+        path = Path(local_path)
+        mtime = path.stat().st_mtime if path.is_file() else None
+        return None if mtime is None else datetime.fromtimestamp(mtime, tz=timezone.utc)

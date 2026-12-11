@@ -46,32 +46,21 @@ class DownloaderArgoGDAC(Downloader):
         out = {"PHY": ([], []), "BGC": ([], [])}
         for db_name in (name.upper() for name in db_names):
             start_time = time.time()
-            print("Database " + db_name + "...")
 
-            if dryrun_flag:
-                db_nproc = 1
-            elif nproc is not None:
-                db_nproc = nproc
-            else:
-                db_nproc = cfgp.get_config_paths_db_dict("ARGO-GDAC_" + db_name).get(
-                    "num_procs", DEFAULT_NUM_PROCS
-                )
-            print("Download processes for " + db_name + ": " + str(db_nproc))
+            db_nproc = 1 if dryrun_flag else nproc
+            if db_nproc is None:
+                cfg = cfgp.get_config_paths_db_dict("ARGO-GDAC_" + db_name)
+                db_nproc = cfg.get("num_procs", DEFAULT_NUM_PROCS)
+            print(f"Database {db_name}, {db_nproc} download processes...")
 
+            opts = {"gdac_path": gdac_path, "dataset": db_name, "save_to": outdir_nc}
+            opts.update(skip_downloads=False, overwrite_profiles=True, NPROC=db_nproc)
             _, metadata, wmos_fp = at.argo_gdac(
-                gdac_path=gdac_path,
-                dataset=db_name,
-                save_to=outdir_nc,
-                download_individual_profs=False,
-                skip_downloads=False,
-                dryrun=dryrun_flag,
-                overwrite_profiles=True,
-                NPROC=db_nproc,
-                verbose=True,
-                checktime=dryrun_flag,
+                dryrun=dryrun_flag, checktime=dryrun_flag, **opts
             )
             out[db_name] = (list(wmos_fp), metadata)
-            print("done.")
-            print(f"Time to download {db_name} database: {time.time() - start_time}")
+            print(
+                f"done. Time to download {db_name} database: {time.time() - start_time}"
+            )
 
         return out["PHY"][0], out["BGC"][0], out["PHY"][1], out["BGC"][1]

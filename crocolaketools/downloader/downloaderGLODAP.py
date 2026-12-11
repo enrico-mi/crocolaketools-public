@@ -25,9 +25,7 @@ GLODAP_URL_NCEI = (
 
 # GEOMAR mirror (fallback) -- serves the CSV as a zip archive
 GLODAP_URL_GEOMAR = (
-    f"https://glodap.info/glodap_files/v{GLODAP_VERSION}/"
-    + GLODAP_MASTER_FNAME
-    + ".zip"
+    f"https://glodap.info/glodap_files/v{GLODAP_VERSION}/{GLODAP_MASTER_FNAME}.zip"
 )
 ##########################################################################
 
@@ -48,12 +46,7 @@ class DownloaderGLODAP(Downloader):
     >>> d.glodap_download()
     """
 
-    def __init__(
-        self,
-        config: dict = None,
-        fname: str = GLODAP_MASTER_FNAME,
-        overwrite: bool = False,
-    ):
+    def __init__(self, config=None, fname=GLODAP_MASTER_FNAME, overwrite=False):
         """Constructor.
 
         Arguments

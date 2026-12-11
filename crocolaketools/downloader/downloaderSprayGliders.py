@@ -89,58 +89,45 @@ class DownloaderSprayGliders(Downloader):
         Failures go to self.failed and do not stop the other datasets."""
         self.failed = {}
         self.check_new_datasets()
-
         up_to_date = []
         for dataset_id, fname in self.fnames.items():
-            local_path = Path(self.input_path) / fname
             try:
-                entry = self._remote_nc_entry(dataset_id)
+                local_path = Path(self.input_path) / fname
+                up_to_date.append(self._update(dataset_id, local_path))
             except Exception as e:
-                self._fail(dataset_id, f"listing failed: {e}")
-                continue
-
-            if not self._needs_download(local_path, entry):
-                print(
-                    f"{fname} is unchanged on the server ({dataset_id}/"
-                    f"{entry['name']}), skipping. Use overwrite=True or the "
-                    "'--overwrite' flag to force re-download."
-                )
-                up_to_date.append(local_path)
-                continue
-
-            url = f"{self.base_url}/{dataset_id}/{entry['name']}"
-            print(f"Downloading {fname} from {url} ...")
-            try:
-                self._download_file(url, local_path)
-            except Exception as e:
-                self._fail(dataset_id, f"download of {url} failed: {e}")
-                continue
-
-            local_size = local_path.stat().st_size
-            if local_size != entry["size"]:
-                # mtime not set: the next run re-downloads it
-                self._fail(
-                    dataset_id,
-                    f"downloaded {local_size} bytes, listing says {entry['size']}",
-                )
-                continue
-
-            mtime_ns = entry["mtime_ms"] * 1_000_000
-            os.utime(local_path, ns=(mtime_ns, mtime_ns))
-            print(f"Saved to {local_path}")
-            up_to_date.append(local_path)
-
+                print(f"Error: {dataset_id}: {e}")
+                self.failed[dataset_id] = str(e)
         if self.failed:
             print(f"\n{len(self.failed)} Spray dataset(s) failed:")
-            for dataset_id, reason in self.failed.items():
-                print(f"  {dataset_id}: {reason}")
+            print("\n".join(f"  {d}: {reason}" for d, reason in self.failed.items()))
         return up_to_date
+
+    def _update(self, dataset_id: str, local_path: Path) -> Path:
+        """Bring local_path up to date with the .nc file of dataset_id."""
+        try:
+            entry = self._remote_nc_entry(dataset_id)
+        except Exception as e:
+            raise RuntimeError(f"listing failed: {e}") from e
+        if not self._needs_download(local_path, entry):
+            print(f"{local_path.name} is unchanged on the server, skipping.")
+            return local_path
+        url = f"{self.base_url}/{dataset_id}/{entry['name']}"
+        print(f"Downloading {local_path.name} from {url} ...")
+        try:
+            self._download_file(url, local_path)
+        except Exception as e:
+            raise RuntimeError(f"download of {url} failed: {e}") from e
+        # mtime not set on a size mismatch: the next run re-downloads it
+        if (size := local_path.stat().st_size) != entry["size"]:
+            raise RuntimeError(f"downloaded {size} bytes, listing says {entry['size']}")
+        os.utime(local_path, ns=(entry["mtime_ms"] * 1_000_000,) * 2)
+        print(f"Saved to {local_path}")
+        return local_path
 
     def get_url(self, dataset_id: str) -> str:
         """Return the URL of the single .nc file of dataset_id."""
-        return (
-            f"{self.base_url}/{dataset_id}/{self._remote_nc_entry(dataset_id)['name']}"
-        )
+        name = self._remote_nc_entry(dataset_id)["name"]
+        return f"{self.base_url}/{dataset_id}/{name}"
 
     @staticmethod
     def _get_csv(url: str) -> csv.DictReader:
@@ -154,27 +141,20 @@ class DownloaderSprayGliders(Downloader):
         url = f"{self.base_url}/{dataset_id}/.csv"
         reader = self._get_csv(url)
         if not {"Name", "Last modified", "Size"} <= set(reader.fieldnames or []):
-            raise RuntimeError(
-                f"unexpected listing header {reader.fieldnames} at {url}"
-            )
-        return [
-            {
-                "name": row["Name"],
-                "mtime_ms": (
-                    None if row["Name"].endswith("/") else int(row["Last modified"])
-                ),
-                "size": None if row["Name"].endswith("/") else int(row["Size"]),
-            }
-            for row in reader
-            if row["Name"]
-        ]
+            raise RuntimeError(f"bad listing header {reader.fieldnames} at {url}")
+        entries = []
+        for row in (r for r in reader if r["Name"]):
+            file = not row["Name"].endswith("/")  # directories have neither
+            mtime = int(row["Last modified"]) if file else None
+            size = int(row["Size"]) if file else None
+            entries.append({"name": row["Name"], "mtime_ms": mtime, "size": size})
+        return entries
 
     def list_binned_datasets(self) -> list:
         """Return the IDs of all binned datasets on the server."""
         # skip ERDDAP's empty first row
-        return [
-            r["datasetID"] for r in self._get_csv(self.datasets_url) if r["datasetID"]
-        ]
+        rows = self._get_csv(self.datasets_url)
+        return [r["datasetID"] for r in rows if r["datasetID"]]
 
     def check_new_datasets(self) -> list:
         """Warn about, and return, server datasets not in SPRAY_FILES."""
@@ -186,17 +166,15 @@ class DownloaderSprayGliders(Downloader):
         new_ids = [d for d in remote_ids if d not in SPRAY_FILES]
         if new_ids:
             warnings.warn(
-                "Spray datasets on the server but not in SPRAY_FILES (not "
-                f"downloaded): {', '.join(new_ids)}"
+                f"Spray datasets not in SPRAY_FILES, not downloaded: {new_ids}"
             )
         return new_ids
 
     def _remote_nc_entry(self, dataset_id: str) -> dict:
         """Return the listing entry of the single .nc file; raise
         RuntimeError on zero or several."""
-        names = [
-            e for e in self.list_remote_files(dataset_id) if e["name"].endswith(".nc")
-        ]
+        entries = self.list_remote_files(dataset_id)
+        names = [e for e in entries if e["name"].endswith(".nc")]
         if len(names) != 1:
             raise RuntimeError(
                 f"expected one .nc file in {dataset_id}, found {len(names)}: "
@@ -209,11 +187,5 @@ class DownloaderSprayGliders(Downloader):
         if self.overwrite or not local_path.is_file():
             return True
         st = local_path.stat()
-        return (
-            st.st_size != entry["size"]
-            or st.st_mtime_ns // 1_000_000 < entry["mtime_ms"]
-        )
-
-    def _fail(self, dataset_id: str, reason: str) -> None:
-        print(f"Error: {dataset_id}: {reason}")
-        self.failed[dataset_id] = reason
+        mtime_ms = st.st_mtime_ns // 1_000_000
+        return st.st_size != entry["size"] or mtime_ms < entry["mtime_ms"]

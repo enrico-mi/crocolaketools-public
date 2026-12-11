@@ -84,8 +84,7 @@ class DownloaderSaildrones(Downloader):
                 print(f"Error downloading/extracting {zip_fname}: {e}")
                 local_zip_path.unlink(missing_ok=True)
 
-        print("done.")
-        print("Time to download Saildrones database: " + str(time.time() - start_time))
+        print(f"done. Time to download Saildrones database: {time.time() - start_time}")
 
     def get_url(self) -> list:
         """Returns the list of URLs."""

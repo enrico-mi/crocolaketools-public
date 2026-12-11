@@ -76,13 +76,11 @@ class Downloader:
         read_keys = [k for k in config_disk if k not in config]
         for k in ["db", "db_type"] if read_keys else []:
             if config[k] != config_disk[k]:
-                warnings.warn(
-                    f"User-specified and config file are not matching at key {k} (got {config[k]} and {config_disk[k]}), the user-specified value {config[k]} is used"
-                )
+                msg = f"User-specified and config file are not matching at key {k} (got {config[k]} and {config_disk[k]}), the user-specified value {config[k]} is used"
+                warnings.warn(msg)
         for k in read_keys:
             config[k] = config_disk[k]
-        print("Downloader configuration:")
-        print(config)
+        print("Downloader configuration:", config, sep="\n")
 
         if db not in db_names.databases:
             raise ValueError("Database db must be one of " + str(db_names.databases))
@@ -124,9 +122,7 @@ class Downloader:
             with requests.get(url, stream=True, timeout=timeout) as response:
                 response.raise_for_status()
                 total = int(response.headers.get("content-length", 0))
-                bar = tqdm(
-                    desc=local_path.name, total=total, unit="iB", unit_scale=True
-                )
+                bar = tqdm(desc=local_path.name, total=total, unit="B", unit_scale=True)
                 with open(tmp_path, "wb") as fh, bar:
                     for chunk in response.iter_content(chunk_size=8192):
                         if chunk and on_first_byte is not None:
@@ -152,7 +148,7 @@ class Downloader:
         shutil.rmtree(zip_path.parent / "__MACOSX", ignore_errors=True)
         zip_path.unlink()
 
-    def download_parallel(self, url_path_pairs, num_threads=4, dryrun=False) -> tuple:
+    def download_parallel(self, pairs, num_threads=4, dryrun=False) -> tuple:
         """Download (url, local_path) pairs with num_threads threads and
         return the (completed, failed) counts.
 
@@ -162,7 +158,7 @@ class Downloader:
         if dryrun:
             print("\nDry run summary:")
             total_bytes = 0
-            for url, local_path in url_path_pairs:
+            for url, local_path in pairs:
                 try:
                     head = requests.head(url, timeout=10, allow_redirects=True)
                     size = int(head.headers.get("content-length", 0))
@@ -173,26 +169,20 @@ class Downloader:
                 status = "already exists, would skip" if already else "would download"
                 print(f"  {Path(local_path).name:<40} {_size(size):>10}   ({status})")
             print(f"\nTotal to download: {_size(total_bytes)}.\n")
-            return len(url_path_pairs), 0
+            return len(pairs), 0
 
-        logging.info(
-            f"Downloading {len(url_path_pairs)} files with {num_threads} threads"
-        )
+        logging.info(f"Downloading {len(pairs)} files with {num_threads} threads")
         completed = failed = 0
         with ThreadPoolExecutor(max_workers=max(1, num_threads)) as executor:
-            futures = {
-                executor.submit(self._download_file, url, local_path): url
-                for url, local_path in url_path_pairs
-            }
+            futures = {executor.submit(self._download_file, u, p): u for u, p in pairs}
             for future in as_completed(futures):
+                url = futures[future]
                 if future.exception() is None:
                     completed += 1
-                    logging.info("Downloaded %s", futures[future])
+                    logging.info("Downloaded %s", url)
                 else:
                     failed += 1
-                    logging.error(
-                        f"Failed to download {futures[future]}: {future.exception()}"
-                    )
+                    logging.error("Failed to download %s: %s", url, future.exception())
         logging.info("Download completed. Success: %d, Failed: %d", completed, failed)
         return completed, failed
 

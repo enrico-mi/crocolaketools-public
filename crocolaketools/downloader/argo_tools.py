@@ -130,57 +130,48 @@ def argo_gdac(
     # Subset profiles based on time and space criteria
     lat_range = lat_range or [-90.0, 90.0]
     lon_range = [x - 360 if x > 180 else x for x in lon_range or [-180.0, 180.0]]
-    lon = gdac_index["longitude"]
-    mask = gdac_index["latitude"].between(*lat_range) & gdac_index["date"].between(
-        start_date or datetime(1900, 1, 1), end_date or datetime(2200, 1, 1)
-    )
-    if lon_range[1] >= lon_range[0]:  # range does not cross -180/180 or 0/360
-        mask &= lon.between(*lon_range)
-    else:
-        mask &= (lon >= lon_range[0]) | (lon <= lon_range[1])
+    period = (start_date or datetime(1900, 1, 1), end_date or datetime(2200, 1, 1))
+    lat, lon = gdac_index["latitude"], gdac_index["longitude"]
+    mask = lat.between(*lat_range) & gdac_index["date"].between(*period)
+    east, west = lon >= lon_range[0], lon <= lon_range[1]
+    # lon_range[1] < lon_range[0] when the range crosses -180/180 or 0/360
+    mask &= (east & west) if lon_range[1] >= lon_range[0] else (east | west)
     if floats is not None:
         mask &= gdac_index["wmoid"].isin(floats if type(floats) is list else [floats])
     for sensor in [] if sensors is None else np.atleast_1d(sensors):
         mask &= gdac_index["parameters"].str.contains(sensor, na=False)
-    gdac_index_subset = gdac_index.loc[mask, :]
+    subset = gdac_index.loc[mask, :]
 
     # There seems to be floats that change management (e.g. from coriolis to
     # bodc), the path is then unique but not the WMO ID
-    paths, unique_idx = np.unique(gdac_index_subset["filepath_main"], return_index=True)
-    wmoids = gdac_index_subset.iloc[unique_idx]["wmoid"].to_numpy()
+    paths, unique_idx = np.unique(subset["filepath_main"], return_index=True)
+    wmoids = subset.iloc[unique_idx]["wmoid"].to_numpy()
     if skip_downloads:
-        return wmoids, gdac_index_subset
+        return wmoids, subset
 
-    if dac_url_root is None:
-        dac_url_root = get_gdac_url() + "dac/"
-    jobs = []  # (url, filename, local directory)
-    all_local_fnames = []
+    dac_url_root = dac_url_root or get_gdac_url() + "dac/"
+    jobs, all_local_fnames = [], []  # jobs: (url, filename, local directory)
     for wmoid, wmoid_filepath in zip(wmoids, paths):
         localpath = Path(save_to, wmoid_filepath)
         localpath.mkdir(parents=True, exist_ok=True)
         filename = str(wmoid) + prof_ext
         all_local_fnames.append(localpath / filename)
-        if checktime and more_recent(localpath / filename, wmoid, gdac_index_subset):
-            if verbose:
-                continue
+        if checktime and verbose and more_recent(localpath / filename, wmoid, subset):
+            continue
         jobs.append((dac_url_root + wmoid_filepath, filename, localpath))
 
     if dryrun:
         existing_fnames = [path for path in all_local_fnames if path.exists()]
         if verbose:
-            print(
-                "Dryrun: no files downloaded. Files already on disk:", existing_fnames
-            )
-        return wmoids, gdac_index_subset, existing_fnames
+            print("Dryrun: no files downloaded. On disk:", existing_fnames)
+        return wmoids, subset, existing_fnames
 
     nproc = max(1, min(NPROC, 100, len(jobs)))
     print("nb_to_download: " + str(len(jobs)) + ", processes: " + str(nproc))
     size = -(-len(jobs) // nproc)
     opts = (overwrite_profiles, verbose, checktime)
-    chunks = [
-        (rank, *opts, *zip(*jobs[i : i + size]))
-        for rank, i in enumerate(range(0, len(jobs), size))
-    ]
+    starts = range(0, len(jobs), size)
+    chunks = [(r, *opts, *zip(*jobs[i : i + size])) for r, i in enumerate(starts)]
     if nproc == 1:
         for chunk in chunks:
             download_file_mp(None, *chunk[1:])
@@ -190,7 +181,7 @@ def argo_gdac(
 
     if verbose:
         print("All requested files have been downloaded.")
-    return wmoids, gdac_index_subset, all_local_fnames
+    return wmoids, subset, all_local_fnames
 
 
 # ------------------------------------------------------------------------------#
@@ -217,22 +208,19 @@ def get_time_url(url):
 
 
 # ------------------------------------------------------------------------------#
-def download_file_mp(
-    rank, overwrite, verbose, checktime, chunk_url, chunk_fname, chunk_saveto
-):
+def download_file_mp(rank, overwrite, verbose, checktime, urls, fnames, saveto):
     """Function for each process to loop over the files within its chunk
 
     Arguments:
     rank: process number
-    chunk_url: chunk of url addresses to GDAC files
-    chunk_fname: chunk of file names for downloaded files
-    chunk_saveto: chunk of destination paths for downloaded files
+    urls: chunk of url addresses to GDAC files
+    fnames: chunk of file names for downloaded files
+    saveto: chunk of destination paths for downloaded files
     (other arguments as in argo_gdac function)
     """
     rank_str = "" if rank is None else f"#{rank}: "
-    n = len(chunk_fname)
-    chunk = zip(chunk_url, chunk_fname, chunk_saveto)
-    for f_idx, (url, filename, save_to) in enumerate(chunk):
+    n = len(fnames)
+    for f_idx, (url, filename, save_to) in enumerate(zip(urls, fnames, saveto)):
         print(f"{rank_str}>>> ({round(f_idx * 100 / n)}%) File {f_idx} of {n}...")
         download_file([url, filename, save_to, overwrite, verbose, checktime, rank])
 

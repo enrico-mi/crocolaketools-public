@@ -91,9 +91,7 @@ class DownloaderIOOSGliders(DownloaderERDDAP):
     SERVER_URL: str = IOOS_GLIDERS_SERVER_URL
 
     def __init__(self, config: dict = None):
-        config = {} if config is None else config
-        config.setdefault("db", "IOOS_GLIDERS")
-        config.setdefault("db_type", "PHY")
+        config = {"db": "IOOS_GLIDERS", "db_type": "PHY", **(config or {})}
         super().__init__(config)
         configure_logging(_LOG_FILE)
         self.delayed_only = config.get("delayed_only", True)
@@ -109,9 +107,7 @@ class DownloaderIOOSGliders(DownloaderERDDAP):
         requested = [v for v in GLIDER_VARIABLES if v in available]
         if available and not requested:
             logging.warning(
-                "%s: no GLIDER_VARIABLES overlap with dataset variables - "
-                "falling back to full list.",
-                dataset_id,
+                f"{dataset_id}: no GLIDER_VARIABLES found, using full list."
             )
         return requested or GLIDER_VARIABLES
 
