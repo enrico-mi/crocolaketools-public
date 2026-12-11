@@ -104,10 +104,7 @@ class Downloader:
         """Return True (and say so) if local_path exists and overwrite is False."""
         if self.overwrite or not Path(local_path).is_file():
             return False
-        print(
-            f"File already present at {local_path}. "
-            "Use overwrite=True or use '--overwrite' flag to force re-download."
-        )
+        print(f"File already present at {local_path}. Use overwrite to re-download.")
         return True
 
     @staticmethod
@@ -126,17 +123,11 @@ class Downloader:
         try:
             with requests.get(url, stream=True, timeout=timeout) as response:
                 response.raise_for_status()
-                total_size = int(response.headers.get("content-length", 0))
-                with (
-                    open(tmp_path, "wb") as fh,
-                    tqdm(
-                        desc=local_path.name,
-                        total=total_size,
-                        unit="iB",
-                        unit_scale=True,
-                        unit_divisor=1024,
-                    ) as bar,
-                ):
+                total = int(response.headers.get("content-length", 0))
+                bar = tqdm(
+                    desc=local_path.name, total=total, unit="iB", unit_scale=True
+                )
+                with open(tmp_path, "wb") as fh, bar:
                     for chunk in response.iter_content(chunk_size=8192):
                         if chunk and on_first_byte is not None:
                             on_first_byte()
@@ -148,10 +139,7 @@ class Downloader:
             tmp_path.unlink(missing_ok=True)
             raise
         logging.info(
-            "%s: %.1f MiB in %.1fs.",
-            local_path.name,
-            size / 2**20,
-            time.monotonic() - t0,
+            f"{local_path.name}: {size / 2**20:.1f} MiB in {time.monotonic() - t0:.1f}s."
         )
 
     @staticmethod
@@ -164,71 +152,51 @@ class Downloader:
         shutil.rmtree(zip_path.parent / "__MACOSX", ignore_errors=True)
         zip_path.unlink()
 
-    def download_parallel(
-        self, url_path_pairs: list, num_threads: int = 4, dryrun: bool = False
-    ) -> tuple:
+    def download_parallel(self, url_path_pairs, num_threads=4, dryrun=False) -> tuple:
         """Download (url, local_path) pairs with num_threads threads and
         return the (completed, failed) counts.
 
         With dryrun, print what would be downloaded and its size (from a
         HEAD request) instead.
         """
-        actual_threads = min(num_threads, len(url_path_pairs))
-        logging.info(
-            "Starting download of %d files with %d threads",
-            len(url_path_pairs),
-            actual_threads,
-        )
-
         if dryrun:
-            total_bytes, nb_new = 0, 0
             print("\nDry run summary:")
+            total_bytes = 0
             for url, local_path in url_path_pairs:
-                size_bytes = 0
                 try:
                     head = requests.head(url, timeout=10, allow_redirects=True)
-                    size_bytes = int(head.headers.get("content-length", 0))
+                    size = int(head.headers.get("content-length", 0))
                 except requests.RequestException:
-                    pass
+                    size = 0
                 already = Path(local_path).is_file()
-                if not already:
-                    total_bytes += size_bytes
-                    nb_new += 1
+                total_bytes += 0 if already else size
                 status = "already exists, would skip" if already else "would download"
-                print(
-                    f"  {Path(local_path).name:<40} {self._format_size(size_bytes):>10}   ({status})"
-                )
-            print(
-                f"\nTotal to download: {self._format_size(total_bytes)} "
-                f"across {nb_new} file(s).\n"
-            )
+                print(f"  {Path(local_path).name:<40} {_size(size):>10}   ({status})")
+            print(f"\nTotal to download: {_size(total_bytes)}.\n")
             return len(url_path_pairs), 0
 
+        logging.info(
+            f"Downloading {len(url_path_pairs)} files with {num_threads} threads"
+        )
         completed = failed = 0
-        with ThreadPoolExecutor(max_workers=actual_threads) as executor:
+        with ThreadPoolExecutor(max_workers=max(1, num_threads)) as executor:
             futures = {
                 executor.submit(self._download_file, url, local_path): url
                 for url, local_path in url_path_pairs
             }
             for future in as_completed(futures):
-                try:
-                    future.result()
+                if future.exception() is None:
                     completed += 1
                     logging.info("Downloaded %s", futures[future])
-                except Exception as exc:
+                else:
                     failed += 1
-                    logging.error("Failed to download %s: %s", futures[future], exc)
-
+                    logging.error(
+                        f"Failed to download {futures[future]}: {future.exception()}"
+                    )
         logging.info("Download completed. Success: %d, Failed: %d", completed, failed)
         return completed, failed
 
-    @staticmethod
-    def _format_size(size_bytes: int) -> str:
-        """Return a human-readable string for a size in bytes (e.g. '1.29 MB')."""
-        if size_bytes == 0:
-            return "unknown"
-        for unit in ["B", "KB", "MB", "GB"]:
-            if size_bytes < 1024:
-                return f"{size_bytes:.2f} {unit}"
-            size_bytes /= 1024
-        return f"{size_bytes:.2f} TB"
+
+def _size(size_bytes: int) -> str:
+    """Return a human-readable string for a size in bytes (e.g. '1.29MB')."""
+    return tqdm.format_sizeof(size_bytes, "B", 1024) if size_bytes else "unknown"

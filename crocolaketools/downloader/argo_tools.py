@@ -20,6 +20,8 @@ GDAC_MIRRORS = (
     "https://www.usgodae.org/ftp/outgoing/argo/",
 )
 
+#: GDAC file path: (dac/wmoid/)profiles/(mode wmoid_cycle descending.nc)
+GDAC_FILE_RE = r"([a-z]*/[0-9]*/)profiles/([A-Z]*([0-9]*)_([0-9]*)[A-Z]*.nc)"
 #: index file and per-float file suffix of each dataset
 GDAC_INDEX = {
     "bgc": ("argo_synthetic-profile_index.txt", "_Sprof.nc"),
@@ -97,12 +99,7 @@ def argo_gdac(
     if download_individual_profs:
         raise NotImplementedError("Only one file per float can be downloaded.")
     if dryrun and not checktime:
-        print(
-            "Even if you selected dryrun, the GDAC index file is going to be "
-            "updated to get the most recent data: this might take a while as the "
-            "index file is more than 200 MB large.\n"
-            "If you want to skip updating the index, set checktime=False."
-        )
+        print("Dryrun still updates the >200 MB GDAC index; checktime=False skips it.")
 
     print("gdac_path:\n" + str(gdac_path))
     dataset = dataset.lower()
@@ -112,28 +109,18 @@ def argo_gdac(
 
     gdac_path = Path(gdac_path)
     if not (gdac_path / gdac_name).is_file():
-        print(
-            f"{gdac_name} not found in {gdac_path}. Downloading it if dryrun set to false."
-        )
+        print(f"{gdac_name} not found in {gdac_path}, downloading it unless dryrun.")
         gdac_path.mkdir(parents=True, exist_ok=True)
     if not dryrun:
-        download_file(
-            (get_gdac_url(), gdac_name, gdac_path, True, verbose, checktime, None)
-        )
+        index_url = get_gdac_url()
+        download_file((index_url, gdac_name, gdac_path, True, verbose, checktime, None))
 
-    gdac_index = pd.read_csv(
-        gdac_path / gdac_name,
-        delimiter=",",
-        header=8,
-        parse_dates=["date", "date_update"],
-        date_format="%Y%m%d%H%M%S",
-    )
+    dates = {"parse_dates": ["date", "date_update"], "date_format": "%Y%m%d%H%M%S"}
+    gdac_index = pd.read_csv(gdac_path / gdac_name, header=8, **dates)
 
     # file name convention
     # [institution ('aoml', 'coriolis', etc)] / [wmo_id] / profiles / [real time ('R') or delayed ('D') mode + wmo_id + cycle number + eventual descending profile ('D')] + .nc
-    parts = gdac_index["file"].str.extract(
-        r"([a-z]*/[0-9]*/)profiles/([A-Z]*([0-9]*)_([0-9]*)[A-Z]*.nc)"
-    )
+    parts = gdac_index["file"].str.extract(GDAC_FILE_RE)
     gdac_index["wmoid"] = parts[2].astype(int)
     gdac_index["filepath_main"] = parts[0]
     gdac_index["filepath"] = parts[0] + "profiles/"
@@ -159,9 +146,7 @@ def argo_gdac(
 
     # There seems to be floats that change management (e.g. from coriolis to
     # bodc), the path is then unique but not the WMO ID
-    wmoid_filepaths, unique_idx = np.unique(
-        gdac_index_subset["filepath_main"], return_index=True
-    )
+    paths, unique_idx = np.unique(gdac_index_subset["filepath_main"], return_index=True)
     wmoids = gdac_index_subset.iloc[unique_idx]["wmoid"].to_numpy()
     if skip_downloads:
         return wmoids, gdac_index_subset
@@ -170,7 +155,7 @@ def argo_gdac(
         dac_url_root = get_gdac_url() + "dac/"
     jobs = []  # (url, filename, local directory)
     all_local_fnames = []
-    for wmoid, wmoid_filepath in zip(wmoids, wmoid_filepaths):
+    for wmoid, wmoid_filepath in zip(wmoids, paths):
         localpath = Path(save_to, wmoid_filepath)
         localpath.mkdir(parents=True, exist_ok=True)
         filename = str(wmoid) + prof_ext
@@ -184,25 +169,24 @@ def argo_gdac(
         existing_fnames = [path for path in all_local_fnames if path.exists()]
         if verbose:
             print(
-                "Dryrun: no files are downloaded. The following files are"
-                " already on disk and this list will be returned:"
+                "Dryrun: no files downloaded. Files already on disk:", existing_fnames
             )
-            print(existing_fnames)
         return wmoids, gdac_index_subset, existing_fnames
 
     nproc = max(1, min(NPROC, 100, len(jobs)))
     print("nb_to_download: " + str(len(jobs)) + ", processes: " + str(nproc))
+    size = -(-len(jobs) // nproc)
+    opts = (overwrite_profiles, verbose, checktime)
+    chunks = [
+        (rank, *opts, *zip(*jobs[i : i + size]))
+        for rank, i in enumerate(range(0, len(jobs), size))
+    ]
     if nproc == 1:
-        for job in jobs:
-            download_file((*job, overwrite_profiles, verbose, checktime, None))
+        for chunk in chunks:
+            download_file_mp(None, *chunk[1:])
     else:
-        size = -(-len(jobs) // nproc)
-        args_download = [
-            (rank, overwrite_profiles, verbose, checktime, *zip(*jobs[i : i + size]))
-            for rank, i in enumerate(range(0, len(jobs), size))
-        ]
         with multiprocessing.Pool(processes=nproc) as pool_obj:
-            pool_obj.starmap(download_file_mp, args_download)
+            pool_obj.starmap(download_file_mp, chunks)
 
     if verbose:
         print("All requested files have been downloaded.")
@@ -234,7 +218,7 @@ def get_time_url(url):
 
 # ------------------------------------------------------------------------------#
 def download_file_mp(
-    rank, overwrite_profiles, verbose, checktime, chunk_url, chunk_fname, chunk_saveto
+    rank, overwrite, verbose, checktime, chunk_url, chunk_fname, chunk_saveto
 ):
     """Function for each process to loop over the files within its chunk
 
@@ -246,16 +230,11 @@ def download_file_mp(
     (other arguments as in argo_gdac function)
     """
     rank_str = "" if rank is None else f"#{rank}: "
-    nb_downloads = len(chunk_fname)
-    for f_idx, (url_path, filename, save_to) in enumerate(
-        zip(chunk_url, chunk_fname, chunk_saveto)
-    ):
-        print(
-            f"{rank_str}>>> ({round(f_idx * 100 / nb_downloads)}%) File {f_idx} of {nb_downloads}..."
-        )
-        download_file(
-            [url_path, filename, save_to, overwrite_profiles, verbose, checktime, rank]
-        )
+    n = len(chunk_fname)
+    chunk = zip(chunk_url, chunk_fname, chunk_saveto)
+    for f_idx, (url, filename, save_to) in enumerate(chunk):
+        print(f"{rank_str}>>> ({round(f_idx * 100 / n)}%) File {f_idx} of {n}...")
+        download_file([url, filename, save_to, overwrite, verbose, checktime, rank])
 
 
 # ------------------------------------------------------------------------------#
@@ -294,26 +273,15 @@ def download_file(args):
                 tz = new_file_time.tzinfo
                 current_file_time = current_file_time.replace(tzinfo=tz).astimezone(tz)
                 if not new_file_time > current_file_time:
-                    log(
-                        f">>> File {filename} at requested URL ({url_path}) is not "
-                        "newer than file on disk and is not downloaded."
-                    )
-                    return
+                    return log(f">>> File {filename} on disk is up to date.")
             elif not overwrite:
-                log(f">>> File {filename} already exists. Leaving current version.")
-                return
-            else:
-                log(
-                    f">>> File {filename} already exists. Overwriting with new version."
-                )
+                return log(f">>> File {filename} exists. Leaving current version.")
+            log(f">>> File {filename} exists. Overwriting it.")
 
         url_dl = url_path + filename
         response = get_func(url_dl, stream=True)
         if response.status_code == 404:
-            log(
-                f">>> File {filename} returned 404 error during download (requested URL: {url_dl})."
-            )
-            return
+            return log(f">>> File {filename} not found (404) at {url_dl}.")
 
         with open(localfile, "wb") as out_file:
             for chunk in response.iter_content(chunk_size=None):
@@ -322,9 +290,7 @@ def download_file(args):
 
     except Exception as e:
         print("The following error occurred:", e)
-        log(
-            f">>> An error occurred while trying to download {filename} from {url_path}."
-        )
+        log(f">>> Error while downloading {filename} from {url_path}.")
 
 
 # ------------------------------------------------------------------------------#
@@ -335,7 +301,5 @@ def more_recent(local_filename, wmoid, gdac_index_subset):
     if not local_filename.exists():
         return None
     current_file_time = datetime.fromtimestamp(local_filename.stat().st_mtime)
-    ref_times = gdac_index_subset.loc[
-        gdac_index_subset["wmoid"] == wmoid, "date_update"
-    ]
-    return all(date < current_file_time for date in ref_times)
+    index = gdac_index_subset
+    return all(index.loc[index["wmoid"] == wmoid, "date_update"] < current_file_time)
