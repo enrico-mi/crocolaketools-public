@@ -58,9 +58,53 @@ When developing new converter modules, please follow these guidelines:
 
 - **Module Placement**: Each new converter should be placed in the `converter` modules folder.
 - **Usage Scripts**: Each new converter should be accompanied by a script in the `scripts` folder demonstrating how to use it.
-- **Starting Point**: To develop a new converter module, refer to the existing converters in the `converter` folder as a starting point (e.g., `converterGLODAP` for .csv files, `converterSprayGlider` for netCDF files).
+- **Starting Point**: To develop a new converter module, refer to the existing converters in the `converter` folder as a starting point (`converterSPOTS` for a single .csv file, `converterOleanderXBT` for many netCDF files).
 - **Shared Utilities**: Shared utilities like dictionaries used to map and rename variables should be added to `crocolaketools/db_names.py` and `crocolaketools/db_params.py`.
 - **Discussion**: Before developing a new converter, it is recommended to discuss its necessity and implementation with a member of the CrocoLake team.
+
+### Adding a dataset
+
+A new dataset `<DB>` touches these files:
+
+1. `crocolaketools/db_names.py`: add `<DB>` to `databases` and its folder name to `databases_codenames`.
+2. `crocolaketools/db_params.py`: add, by copying the SPOTS tables:
+   - `params["<DB>"]`, the source variables to read;
+   - `params["<DB>2CROCOLAKE"]`, the map from source names to CrocoLake names (those in `params["CROCOLAKE_PHY_QC"]` and `params["CROCOLAKE_BGC_QC"]`); variables the converter creates, such as `profile_nb` or `date_update`, are renamed here too;
+   - `params["CROCOLAKE2<DB>"]`, the inverse map.
+3. `crocolaketools/converter/converter<DB>.py`: the converter (see below).
+4. `scripts/<db>2parquet.py`: the conversion script, registered under `[project.scripts]` in `pyproject.toml`. Copy `scripts/spots2parquet.py` (one csv file, PHY and BGC) or `scripts/oleanderXBT2parquet.py` (netCDF files, one database type); the command line and the converter configuration come from `scripts/_cli.py`.
+5. `<DB>_PHY` and/or `<DB>_BGC` entries in `crocolaketools/config/datasets.example.yaml` and `tests/config/datasets.yaml`, and a cluster profile in `crocolaketools/config/dask_cluster.example.yaml` and `tests/config/dask_cluster.yaml`.
+6. Tests in `tests/test_converter.py` and `tests/test_data.py`, a small fixture under `tests/fixtures/`, and a golden test (`pytest tests/test_golden.py --update-golden`).
+
+New units go in `crocolaketools/db_units.py` and new unit conversions in `crocolaketools/converter/units_conversion.py`.
+
+### Writing the converter
+
+A converter subclasses `Converter` (in `crocolaketools/converter/converter.py`) and provides:
+
+- `DB = "<DB>"`, the name in `db_names.databases`. The inherited constructor then accepts either a config dictionary or only `db_type="phy"`/`"bgc"`, and reads the rest from `datasets.yaml`.
+- A reader returning a dask dataframe of standardized data:
+  - **one csv file**: set `DEFAULT_FILE` and implement `read_to_df(self, filename=None, lock=None)` as `return self.standardize_data(self.read_csv(filename))`; the inherited `read_to_ddf` calls it.
+  - **many netCDF files**: implement `read_to_ddf(self, flist, lock)` as `return self.read_delayed(flist, lock, self.process_df)`, where
+    - `read_to_df(self, filename, lock)` is decorated with `@dask.delayed(nout=2)`, opens the file with `with self.open_nc(filename, lock) as ds:` and returns `(df, invars)`, the pandas dataframe and the variables read;
+    - `process_df(self, df, invars)` is decorated with `@dask.delayed(nout=1)` and returns the standardized dataframe.
+
+    `open_nc` holds the lock while the file is open and closes it; if the lock is not acquired within `LOCK_TIMEOUT` seconds it raises `TimeoutError` rather than skipping the file.
+- `standardize_data(self, data)`: the source-specific steps (dates into `JULD`, QC flags, error columns, profile numbers, fill values), then `return super().standardize_data(data)`. The base method renames columns with `params["<DB>2CROCOLAKE"]`, drops the variables outside the PHY or BGC schema, adds the missing `_QC` and `_ERROR` columns, sets `DB_NAME`, wraps `LONGITUDE` to [-180, 180) and casts to the schema.
+- Optionally, `self.cols_to_convert = {column: key}` in `__init__` (after calling `super().__init__`), to convert units with a function of `units_conversion.conversion_map` (see `converterSaildrones`).
+
+The base class provides helpers for common steps:
+
+| Helper | Use |
+|---|---|
+| `add_profile_number` | number the profiles of each platform from 1 when the source has no cycle number (`converterSPOTS`, `converterGLODAP`) |
+| `standardize_from_depth` | compute `PRES` from depth with GSW, standardize, and set QC flags to 1 (`converterOleanderXBT`) |
+| `add_qc_flags` | set QC flags for variables that have none in the source |
+| `remove_all_NAs`, `remove_empty_rows` | drop rows without measurements |
+
+`convert()` then runs the whole pipeline: it reads the files, adds the derived variables if `add_derived_vars`, converts units, reorders the columns, drops duplicate rows, sorts by `PLATFORM_NUMBER`, `CYCLE_NUMBER` and `PRES`, and writes parquet. Override `convert()` only if the dataset needs extra steps (see `converterSaildrones` and `converterSprayGliders`).
+
+A more detailed guide, with checks for profile numbering, QC semantics and validation, is in `.github/agents/converter-builder.agent.md`.
 
 ## Testing
 

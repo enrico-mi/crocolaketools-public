@@ -567,9 +567,43 @@ class Converter:
     # ------------------------------------------------------------------------------#
     ## Number profiles
     def add_profile_number(self, ddf, cols, key, order, group, dtype):
-        """Add column profile_nb, numbering progressively from 1 within each
-        group the unique rows of columns cols sorted by order(rows); key(df)
-        is the key identifying the row of each profile"""
+        """Add column profile_nb, the progressive number (from 1) of each
+        observation's profile within its platform. Use it when the source
+        database has no suitable profile number; rename profile_nb to
+        CYCLE_NUMBER in params["<DB>2CROCOLAKE"].
+
+        The unique combinations of the columns cols are computed (one row per
+        profile, a small table), sorted with order(), and numbered within each
+        value of the column group. Each observation then gets the number of
+        its profile, matched through key().
+
+        Arguments:
+        ddf   -- dask dataframe with the source columns
+        cols  -- list of the columns that together identify one profile, e.g.
+                 ["TimeSeriesSite", "CRUISE", "STNNBR", "CASTNO"] for SPOTS
+        key   -- function (pandas dataframe -> pandas series) giving one
+                 hashable value per row that identifies its profile, computed
+                 from cols; e.g. the cols joined in a string
+        order -- function (pandas dataframe of the unique profiles -> sorted
+                 pandas dataframe) that sets the numbering order; it must be
+                 deterministic so that the numbers are reproducible
+        group -- column whose values are numbered separately, i.e. the
+                 platform column that becomes PLATFORM_NUMBER
+        dtype -- dtype of profile_nb, e.g. "int32"
+
+        Returns:
+        ddf -- dask dataframe with the column profile_nb added
+
+        Example (SPOTS):
+
+            def profile_key(df):
+                return df[cols].fillna("").astype("string").agg("|".join, axis=1)
+
+            order = lambda rows: rows.sort_values(cols)
+            ddf = self.add_profile_number(
+                ddf, cols, profile_key, order, "TimeSeriesSite", "int32"
+            )
+        """
 
         rows = order(ddf[cols].drop_duplicates().compute())
         numbers = dict(zip(key(rows), rows.groupby(group).cumcount() + 1))

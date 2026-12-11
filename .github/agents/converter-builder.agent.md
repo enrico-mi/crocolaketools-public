@@ -62,11 +62,19 @@ Update `crocolaketools/db_names.py` with the canonical database name.
 Create `crocolaketools/converter/converter<DB>.py` inheriting from
 `Converter`.
 
+Set the class attribute `DB = "<DB>"`; the inherited constructor accepts
+either a config dictionary or only `db_type`. The methods a subclass provides
+(`read_to_df`, `read_to_ddf`, `standardize_data`, `cols_to_convert`) and the
+helpers of the base class are listed in `CONTRIBUTE.md`, section "Writing the
+converter". Start from `converterSPOTS.py` (one csv file) or
+`converterOleanderXBT.py` (many netCDF files).
+
 Match the style of existing converters:
 
-- Doxygen-style file header;
+- file header with author and date;
 - separator banners before methods;
-- `Arguments` and `Returns` docstrings;
+- a docstring for each method, with `Arguments` and `Returns` where they are
+  not obvious from the names;
 - existing naming, spacing, and logging conventions.
 
 Implement the source-specific methods needed for:
@@ -91,6 +99,12 @@ If the source does not provide a suitable identifier:
 4. Use `groupby("PLATFORM_NUMBER").cumcount() + 1`.
 5. Map the assigned numbers back to all observations.
 
+`Converter.add_profile_number()` implements these steps: pass the profile
+columns, a function giving each row's profile key, a function sorting the
+unique profiles, and the platform column (see its docstring and
+`ConverterSPOTS.add_profile_id()`). It adds the column `profile_nb`, which the
+rename map turns into `CYCLE_NUMBER`.
+
 Do not use raw hash values as `CYCLE_NUMBER`. Hashes may be used internally as
 temporary join keys, but the stored identifier must be a small progressive
 integer. Decide whether IDs are assigned before or after QC filtering based on
@@ -114,8 +128,11 @@ ddf = ddf.map_partitions(add_error_column, value_name)
 ```
 
 Use `compute()` only for genuinely global metadata operations, such as
-building a small unique profile-key lookup. Avoid unnecessary `persist()`
-calls.
+building a small unique profile-key lookup. The base class already persists
+the standardized data (`standardize_data()`) and each stage of
+`finalize_and_store()`, so that the shuffles of sorting and repartitioning do
+not recompute the earlier steps. In a converter, call `persist()` only on an
+intermediate result that several later steps read.
 
 Shuffle messages from `drop_duplicates()`, sorting, grouping, and repartitioning
 are expected. They are not errors unless followed by failed tasks or an
@@ -127,7 +144,8 @@ The base `Converter` performs important common work after source-specific
 reading:
 
 1. optionally adds derived TEOS-10 variables;
-2. applies `cols_to_convert` unit conversions;
+2. applies `cols_to_convert` unit conversions (steps 2–6 are in
+   `finalize_and_store()`);
 3. reorders required identifier columns;
 4. removes duplicate rows;
 5. sorts by `PLATFORM_NUMBER`, `CYCLE_NUMBER`, and `PRES`;
@@ -143,9 +161,10 @@ Derived variables require valid `PRES`, `TEMP`, `PSAL`, latitude, and longitude.
 Do not enable `add_derived_vars` until the source pressure, temperature, and
 salinity fields and units have been verified.
 
-If a converter builds a Dask dataframe from delayed pandas results, set
-`call_guess_schema = True` when the normal reference schema cannot describe
-the delayed result. Otherwise, use the normal reference schema path.
+A converter that builds a Dask dataframe from delayed pandas results should
+do so with `read_delayed()`, which also sets `call_guess_schema = True` so that
+the storage schema is taken from the dataframe's dtypes. Otherwise, the normal
+reference schema path is used.
 
 ## 4.2 Patterns from existing non-Argo converters
 
@@ -192,10 +211,13 @@ replacement before calling the base conversion path.
 
 For NetCDF converters using `dask.delayed`:
 
-- open datasets inside the delayed function;
-- use the repository's lock pattern around shared NetCDF operations;
-- release locks in `finally` blocks;
-- close xarray datasets explicitly;
+- gather the delayed results with `self.read_delayed(flist, lock, process)`;
+- open datasets inside the delayed function with
+  `with self.open_nc(filename, lock, ...) as ds:`, which holds the lock while
+  the file is open, releases it on errors, and closes the dataset;
+- if the lock is not acquired within `LOCK_TIMEOUT` seconds, `open_nc` raises
+  `TimeoutError` instead of skipping the file; use `hold_lock()` for other
+  shared operations that need a lock (see `ConverterSprayGliders`);
 - return both the pandas dataframe and the variables actually read when
   downstream processing needs source-variable metadata;
 - provide Dask metadata when custom partition functions cannot infer it;
@@ -227,29 +249,30 @@ serialization issues without understanding the underlying NetCDF access.
   metadata file is written. Validate the dataset directory, not just one
   partition file.
 
-Configuration and script conventions are not perfectly uniform across the
-older converters. Verify that the script's database name, config key,
-constructor arguments, output basename, and cluster profile all agree. In
-particular, do not copy a script's user-defined configuration dictionary
-without checking its `db` value and whether the current base constructor
-expects a single config dictionary.
+Verify that the script's database name, config key, constructor arguments,
+output basename, and cluster profile all agree.
 
 ## 5. Add the conversion script
 
 Create `scripts/<db>2parquet.py` following the style of
-`glodap2parquet.py` or `spray2parquet.py`.
+`spots2parquet.py` (one csv file, PHY and BGC outputs) or
+`oleanderXBT2parquet.py` (netCDF files, one output). The command-line
+handling shared by the scripts is in `scripts/_cli.py`:
+`parse_phy_bgc_args()` or `parse_converter_args()` build the parser,
+`make_converter()` builds the converter from `datasets.yaml` or from the
+user's arguments, and `run()` wraps `main()` with timestamps.
 
 The script should:
 
-- read its paths from `datasets.yaml` unless `-i` is given
-  (`cfgp.paths_from_config`), and accept the ignored `--config`
-  (`cfgp.add_config_argument`);
+- read its paths from `datasets.yaml` unless `-i` is given (the `_cli`
+  parsers do this through `cfgp.paths_from_config`), and accept the ignored
+  `--config`;
 - support explicit input/output arguments where appropriate;
 - create a Dask client from `dask_cluster.yaml`;
 - convert PHY and BGC outputs when the source contains both;
 - use the configured converter for config mode;
 - shut down the Dask client;
-- include timestamped `__main__` logging;
+- include timestamped `__main__` logging (`_cli.run(main, __file__)`);
 - be registered in `pyproject.toml` under `[project.scripts]`.
 
 ## 6. Update configuration
@@ -375,8 +398,12 @@ test, configuration, or documentation file when practical.
 
 When implementing a converter, consult these files directly:
 
+- Files to change and the subclass interface:
+  `CONTRIBUTE.md`, sections "Adding a dataset" and "Writing the converter"
 - Shared pipeline and schema behavior:
   `crocolaketools/converter/converter.py`
+- Shared script command line:
+  `scripts/_cli.py`
 - Cast/profile numbering and global Dask grouping:
   `crocolaketools/converter/converterGLODAP.py`
 - Temporary NetCDF chunking and cleanup:
