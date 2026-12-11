@@ -10,6 +10,7 @@
 ##########################################################################
 import logging
 import warnings
+from collections import defaultdict
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -553,13 +554,21 @@ class Converter:
 
     # ------------------------------------------------------------------------------#
     ## Pressure from depth
-    def standardize_from_depth(self, df, lat, qc_params):
-        """Standardize dataframe with a depth column: compute pressure with the
-        Gibbs SeaWater (GSW) Oceanographic Toolbox of TEOS-10, standardize
-        data, set QC flag to 1 for qc_params, and sort columns by name"""
+    def pressure_from_depth(self, df, lat):
+        """Add column PRES (dbar) computed from the column depth (m, positive
+        downwards) and the latitude column lat, with the Gibbs SeaWater (GSW)
+        Oceanographic Toolbox of TEOS-10"""
 
         df["PRES"] = gsw.p_from_z(-df["depth"], df[lat])
         df["PRES"] = df["PRES"].astype("float32[pyarrow]")
+        return df
+
+    def standardize_from_depth(self, df, lat, qc_params):
+        """Standardize dataframe with a depth column: compute pressure with
+        pressure_from_depth, standardize data, set QC flag to 1 for qc_params,
+        and sort columns by name"""
+
+        df = self.pressure_from_depth(df, lat)
         df = Converter.standardize_data(self, df)
         df = self.add_qc_flags(df, qc_params, 1)
         return df[sorted(df.columns.tolist())]
@@ -616,6 +625,57 @@ class Converter:
         meta = ddf._meta.copy()
         meta["profile_nb"] = pd.Series(dtype=dtype)
         return ddf.map_partitions(assign_profile_number, meta=meta)
+
+    # ------------------------------------------------------------------------------#
+    ## Keep values with good QC flags
+    def mask_bad_values(self, df, flags, good):
+        """Set to NA the values whose QC flag is not in good, and the flags
+        themselves. Use it when the source database has a QC flag column for
+        each value column.
+
+        Arguments:
+        df    -- pandas dataframe (use with dd.map_partitions for dask)
+        flags -- dictionary {QC flag column: value column}
+        good  -- list of the flag values to keep, e.g. [2]
+
+        Returns:
+        df -- copy of df with the bad values and flags set to NA
+        """
+
+        df = df.copy()
+        for qc, value in flags.items():
+            bad = ~df[qc].isin(good)
+            df.loc[bad, qc] = pd.NA
+            df.loc[bad, value] = pd.NA
+        return df
+
+    # ------------------------------------------------------------------------------#
+    ## Merge columns from different sources
+    def merge_sources(self, df, rename_map):
+        """Merge the source columns that rename_map maps to the same CrocoLake
+        column (e.g. the same variable measured by two sensors) into one
+        column named as the CrocoLake column. Each row keeps the first value
+        that is not NA, in the order of rename_map. The merged source columns
+        are dropped; columns that no other column shares are left unchanged.
+
+        Arguments:
+        df         -- pandas dataframe, changed in place
+        rename_map -- dictionary {source column: CrocoLake column}, e.g.
+                      params["<DB>2CROCOLAKE"]
+
+        Returns:
+        df -- the dataframe with the merged columns
+        """
+
+        sources = defaultdict(list)
+        for source, croco in rename_map.items():
+            if source in df.columns:
+                sources[croco].append(source)
+        for croco, cols in sources.items():
+            if len(cols) > 1:
+                df[croco] = df[cols].bfill(axis=1).iloc[:, 0]
+                df.drop(columns=[c for c in cols if c != croco], inplace=True)
+        return df
 
     # ------------------------------------------------------------------------------#
     ## Remove row if all measurements are NA

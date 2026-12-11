@@ -33,11 +33,13 @@ class ConverterSPOTS(Converter):
 
         # keep only good QC values: SPOTS' quality control columns end with
         # "_FLAG_W" (e.g. "NITRAT_FLAG_W") and 2 means usable
-        params_to_check = []
-        for param in db_params.params["SPOTS2CROCOLAKE"]:
-            if param.endswith("_FLAG_W") and param in ddf.columns:
-                ddf = ddf.map_partitions(self.keep_best_values, param)
-                params_to_check.append(param[:-7])
+        flags = {
+            param: param[:-7]
+            for param in db_params.params["SPOTS2CROCOLAKE"]
+            if param.endswith("_FLAG_W") and param in ddf.columns
+        }
+        ddf = ddf.map_partitions(self.mask_bad_values, flags, [2])
+        params_to_check = list(flags.values())
 
         # Use bottle salinity when available, otherwise use CTD salinity
         use_salnty = ~ddf["SALNTY"].isna()
@@ -88,18 +90,6 @@ class ConverterSPOTS(Converter):
         return self.add_profile_number(
             ddf, PROFILE_COLS, profile_key, order, "TimeSeriesSite", "int32"
         )
-
-    # -------------------------------------------------------------------------------------------------------------#
-    ## Keep best values for each row
-    def keep_best_values(self, df, param):
-        """Set to NA the values of the parameter and its qc variable param where
-        param is not 2"""
-
-        df = df.copy()
-        condition = ~df[param].isin([2])
-        df.loc[condition, param] = pd.NA
-        df.loc[condition, param[:-7]] = pd.NA
-        return df
 
     # -------------------------------------------------------------------------------------------------------------#
     ## Add error column

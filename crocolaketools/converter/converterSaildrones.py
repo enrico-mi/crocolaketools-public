@@ -10,7 +10,6 @@
 ## @date Sat 18 Apr 2025
 
 ##########################################################################
-from collections import defaultdict
 from pathlib import Path
 import dask
 import dask.dataframe as dd
@@ -87,14 +86,7 @@ class ConverterSaildrones(Converter):
 
         # Merge reads from multiple source (sensors) columns into a single
         # croco column
-        sensors = defaultdict(list)
-        for sensor_var, croco_var in db_params.params["Saildrones2CROCOLAKE"].items():
-            if sensor_var in df.columns:
-                sensors[croco_var].append(sensor_var)
-        for croco_var, existing in sensors.items():
-            if len(existing) > 1:
-                df[croco_var] = df[existing].bfill(axis=1).iloc[:, 0]
-                df.drop(columns=[c for c in existing if c != croco_var], inplace=True)
+        df = self.merge_sources(df, db_params.params["Saildrones2CROCOLAKE"])
 
         df = self.standardize_data(df)
 

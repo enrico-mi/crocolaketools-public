@@ -64,11 +64,7 @@ class ConverterGLODAP(Converter):
         to_check = [p[:-1] for p in qc_cols] + ["temperature"]
 
         def keep_best_values(df):
-            df = df.copy()
-            for qc in qc_cols:
-                bad = ~df[qc].isin([0, 2])
-                df.loc[bad, qc] = pd.NA
-                df.loc[bad, qc[:-1]] = pd.NA
+            df = self.mask_bad_values(df, {qc: qc[:-1] for qc in qc_cols}, [0, 2])
             # temperature and pressure have no dedicated QC flag column of
             # their own, so bad values show up as GLODAP's -9999.0 sentinel
             # fill value instead; replace it with NA
