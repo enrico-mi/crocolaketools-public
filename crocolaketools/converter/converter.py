@@ -10,7 +10,7 @@
 ##########################################################################
 import logging
 import warnings
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from pathlib import Path
 
 import dask
@@ -39,9 +39,31 @@ NO_LOCK_WARNING = (
 )
 
 
+#: seconds to wait for a lock before giving up on a file
+LOCK_TIMEOUT = 600
+
+
 def warn_if_no_lock(lock):
     if lock is None:
         warnings.warn(NO_LOCK_WARNING)
+
+
+@contextmanager
+def hold_lock(lock, filename):
+    """Hold lock (if any) while working on filename; raise TimeoutError if the
+    lock is not acquired within LOCK_TIMEOUT seconds, as filename would be
+    skipped"""
+    if lock is None:
+        yield
+        return
+    if not lock.acquire(timeout=LOCK_TIMEOUT):
+        raise TimeoutError(
+            f"Lock not acquired within {LOCK_TIMEOUT} s: {filename} was skipped."
+        )
+    try:
+        yield
+    finally:
+        lock.release()
 
 
 CROCO_INTS = ["N_PROF", "N_LEVELS", "CYCLE_NUMBER"]
@@ -245,7 +267,7 @@ class Converter:
             raise ValueError(f"No filename provided for {self.db} database.")
         input_fname = Path(path or self.input_path) / filename
         print("Reading file: ", input_fname)
-        with lock or nullcontext(), xr.open_dataset(input_fname, **kwargs) as ds:
+        with hold_lock(lock, input_fname), xr.open_dataset(input_fname, **kwargs) as ds:
             yield ds
 
     # ------------------------------------------------------------------------------#

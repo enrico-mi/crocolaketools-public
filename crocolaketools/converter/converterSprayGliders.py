@@ -14,7 +14,7 @@ from pathlib import Path
 import pandas as pd
 import xarray as xr
 from crocolaketools import db_params
-from crocolaketools.converter.converter import Converter, warn_if_no_lock
+from crocolaketools.converter.converter import Converter, hold_lock, warn_if_no_lock
 
 ##########################################################################
 
@@ -127,7 +127,7 @@ class ConverterSprayGliders(Converter):
         # slice of ds that corresponds to chunk, pinned to the synchronous
         # scheduler so it stays local and the open h5netcdf handle in ds is
         # never serialized to a worker
-        with lock:
+        with hold_lock(lock, filename):
             ds_tmp = ds.isel(profile=slice(chunk_init, chunk_end))
             ds_tmp = ds_tmp.compute(scheduler="synchronous")
             ds_tmp.to_netcdf(chunk_filepath, engine="netcdf4")
