@@ -49,8 +49,8 @@ class ConverterSaildrones(ConverterNetCDF):
         """Return the pandas dataframe of the variables of interest of ds, and
         the list of those variables"""
 
-        invars = list(set(db_params.params["Saildrones"]) & set(ds.data_vars))
-        df = pd.DataFrame({var: ds[var].values for var in invars})
+        invars = list(set(db_params.params["Saildrones"]) & set(ds.variables))
+        df = ds[invars].to_dataframe()
         df["wmo_id"] = ds.attrs["wmo_id"]  # use wmo_id as a PLATFORM_NUMBER
         # the year of the whole file, also in a piece of a split file
         start = ds.attrs[MISSION_START_ATTR]
@@ -70,7 +70,7 @@ class ConverterSaildrones(ConverterNetCDF):
         """Process pandas dataframe as generated from .nc file to standardize it
         to CrocoLake schema"""
 
-        df = self.assign_depths(df)
+        df = self.assign_depths(df.reset_index(drop=False))
         # Ensure all identifiers are non-null AFTER depth assignment
         df = df.dropna(subset=["time", "latitude", "longitude", "depth"])
 
