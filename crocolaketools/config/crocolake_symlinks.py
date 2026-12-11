@@ -30,29 +30,22 @@ def linked_datasets(db_type: str) -> dict[str, tuple[str, Path]]:
     is db_codename, falling back to the basename of outdir_pq.
     """
     config_file = cfgp.get_config_paths_file()
-    with open(config_file) as f:
-        config = yaml.safe_load(f)
     links = {}
-    for key, fields in config.items():
+    for key, fields in yaml.safe_load(config_file.read_text()).items():
         if not isinstance(fields, dict) or "outdir_pq" not in fields:
             continue
         include = fields.get(IN_CROCOLAKE)
-        if fields.get("db") == "CROCOLAKE":
-            if include:
-                raise ValueError(
-                    f"{key}.{IN_CROCOLAKE} is true in {config_file}; "
-                    f"CrocoLake cannot be linked into itself."
-                )
-            continue
-        if not isinstance(include, bool):
-            raise ValueError(
-                f"{key}.{IN_CROCOLAKE} must be true or false in "
-                f"{config_file}, got {include!r}."
+        is_crocolake = fields.get("db") == "CROCOLAKE"
+        if include if is_crocolake else not isinstance(include, bool):
+            problem = (
+                "is true; CrocoLake cannot be linked into itself"
+                if is_crocolake
+                else f"must be true or false, got {include!r}"
             )
-        if fields.get("db_type") != db_type or not include:
-            continue
-        outdir = cfgp.resolve_config_path(fields["outdir_pq"])
-        links[key] = (fields.get("db_codename") or outdir.name, outdir)
+            raise ValueError(f"{key}.{IN_CROCOLAKE} {problem} (in {config_file}).")
+        if include and fields.get("db_type") == db_type:
+            outdir = cfgp.resolve_config_path(fields["outdir_pq"])
+            links[key] = (fields.get("db_codename") or outdir.name, outdir)
     return links
 
 
@@ -66,9 +59,7 @@ def generate_crocolake_symlinks(db_type: str) -> Path:
     links = linked_datasets(db_type)
     if not links:
         raise RuntimeError(
-            f"No datasets with db_type {db_type} in {cfgp.get_config_paths_file()}. "
-            f"Refusing to remove the existing symlinks in {ln_path}, since there "
-            f"would be nothing to replace them with."
+            f"No datasets with db_type {db_type} in {cfgp.get_config_paths_file()}. Refusing to remove the existing symlinks in {ln_path}, since there would be nothing to replace them with."
         )
 
     ln_path.mkdir(parents=True, exist_ok=True)
@@ -78,11 +69,7 @@ def generate_crocolake_symlinks(db_type: str) -> Path:
 
     for link_name, outdir in links.values():
         if not outdir.is_dir():
-            print(
-                f"Destination directory {outdir} does not exist. Skipping symlink "
-                f"creation. This usually happens if you have not generated this "
-                f"parquet dataset first."
-            )
+            print(f"{outdir} does not exist (not generated yet?), not linking it.")
             continue
         print(f"Creating symlink for {link_name} in {ln_path} (points to: {outdir})")
         # trailing slash kept from the shell script this replaced

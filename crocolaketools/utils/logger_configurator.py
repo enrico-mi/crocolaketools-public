@@ -16,20 +16,11 @@ def configure_logging(log_file, debug=False):
 
     Arguments:
     log_file -- name for log file
-    debug    -- activate or not debug level
+    debug    -- activate or not debug level (which also logs line numbers)
     """
-
-    # Set log level and format based on debug mode
-    log_level = logging.DEBUG if debug else logging.INFO
-    log_format = (
-        "%(asctime)s - %(levelname)s - %(lineno)d - %(message)s"
-        if debug
-        else "%(asctime)s - %(levelname)s - %(message)s"
-    )
-
-    # Configure logging
+    lineno = "%(lineno)d - " if debug else ""
     logging.basicConfig(
-        level=log_level,
-        format=log_format,
+        level=logging.DEBUG if debug else logging.INFO,
+        format=f"%(asctime)s - %(levelname)s - {lineno}%(message)s",
         handlers=[logging.FileHandler(log_file, mode="w"), logging.StreamHandler()],
     )

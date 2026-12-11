@@ -44,73 +44,48 @@ def get_config_path() -> Path:
 
     Always CROCOLAKE_CONFIG_DIR, which is required. See datasets.example.yaml.
     """
-    raw = os.environ.get(CONFIG_DIR_ENV_VAR)
-    if raw is None or raw.strip() == "":
-        raise ConfigDirError(
-            f"{CONFIG_DIR_ENV_VAR} is not set. It names the directory holding "
-            f"{' and '.join(REQUIRED_CONFIG_FILES)}, and it is required: the "
-            f"package ships templates (*.example.yaml), not a loadable default. "
-            f"To run against the committed test fixtures, point it at the "
-            f"repository's tests/config directory."
-        )
-
-    config_dir = Path(os.path.expanduser(raw.strip()))
-    if not config_dir.is_dir():
-        raise ConfigDirError(
-            f"{CONFIG_DIR_ENV_VAR} is set to {raw!r}, which is not a directory. "
-            f"Point it at a directory containing "
-            f"{' and '.join(REQUIRED_CONFIG_FILES)}."
-        )
-
+    raw = (os.environ.get(CONFIG_DIR_ENV_VAR) or "").strip()
+    config_dir = Path(os.path.expanduser(raw))
+    files = " and ".join(REQUIRED_CONFIG_FILES)
     missing = [f for f in REQUIRED_CONFIG_FILES if not (config_dir / f).is_file()]
-    if missing:
-        raise ConfigDirError(
-            f"{CONFIG_DIR_ENV_VAR} is set to {config_dir}, which is missing "
-            f"{', '.join(missing)}. A configuration directory must provide "
-            f"{' and '.join(REQUIRED_CONFIG_FILES)}; mixing a site file with a "
-            f"packaged one is not supported."
-        )
-    return Path(os.path.abspath(config_dir))
+    if not raw:
+        problem = f"is not set. It names the directory holding {files}, and it is required: the package ships templates (*.example.yaml), not a loadable default. To run against the committed test fixtures, point it at the repository's tests/config directory."
+    elif not config_dir.is_dir():
+        problem = f"is set to {raw!r}, which is not a directory. Point it at a directory containing {files}."
+    elif missing:
+        problem = f"is set to {config_dir}, which is missing {', '.join(missing)}. A configuration directory must provide {files}; mixing a site file with a packaged one is not supported."
+    else:
+        return Path(os.path.abspath(config_dir))
+    raise ConfigDirError(f"{CONFIG_DIR_ENV_VAR} {problem}")
 
 
 def get_config_paths_file() -> Path:
     return get_config_path() / "datasets.yaml"
 
 
+def get_config_cluster_file() -> Path:
+    return get_config_path() / "dask_cluster.yaml"
+
+
 def get_config_paths_db_dict(db_name: str) -> dict[str, Any]:
-    config_paths = get_config_paths_file()
-    with open(config_paths) as f:
-        config_db = yaml.safe_load(f)[db_name]
-    return config_db
+    return get_config_cluster_db_dict(db_name, get_config_paths_file())
 
 
 def get_config_paths_field(db_name: str, field: str) -> Path:
-    config_db = get_config_paths_db_dict(db_name)
-    return resolve_config_path(config_db[field])
-
-
-def get_config_cluster_file() -> Path:
-    return get_config_path() / "dask_cluster.yaml"
+    return resolve_config_path(get_config_paths_db_dict(db_name)[field])
 
 
 def get_config_cluster_db_dict(
     db_name: str,
     config_file: Optional[Union[str, Path]] = None,
 ) -> dict[str, Any]:
-    """Read db_name's cluster settings.
+    """Read db_name's settings from a yaml config file.
 
-    config_file -- path to dask_cluster.yaml
+    config_file -- path to the yaml file
                    (default: the resolved config dir's dask_cluster.yaml)
     """
-    config_paths = config_file if config_file is not None else get_config_cluster_file()
-    with open(config_paths) as f:
-        config_db = yaml.safe_load(f)[db_name]
-    return config_db
-
-
-def get_config_cluster_field(db_name: str, field: str) -> Path:
-    config_db = get_config_cluster_db_dict(db_name)
-    return resolve_config_path(config_db[field])
+    with open(config_file or get_config_cluster_file()) as f:
+        return yaml.safe_load(f)[db_name]
 
 
 def add_config_dir_argument(parser) -> None:
@@ -118,16 +93,9 @@ def add_config_dir_argument(parser) -> None:
 
     An alternative to exporting CROCOLAKE_CONFIG_DIR, for running by hand.
     """
-    parser.add_argument(
-        "--config-dir",
-        default=None,
-        metavar="DIR",
-        help=(
-            f"Directory holding {' and '.join(REQUIRED_CONFIG_FILES)}. "
-            f"Overrides ${CONFIG_DIR_ENV_VAR}, which is used when this is "
-            f"not given."
-        ),
-    )
+    files = " and ".join(REQUIRED_CONFIG_FILES)
+    help = f"Directory holding {files}. Overrides ${CONFIG_DIR_ENV_VAR}, which is used when this is not given."
+    parser.add_argument("--config-dir", default=None, metavar="DIR", help=help)
 
 
 def add_config_argument(parser) -> None:
@@ -136,11 +104,8 @@ def add_config_argument(parser) -> None:
     Paths come from datasets.yaml by default (see paths_from_config); the
     flag is kept so that commands and jobs which pass it keep working.
     """
-    parser.add_argument(
-        "--config",
-        action="store_true",
-        help="Ignored, kept for compatibility: paths come from datasets.yaml by default.",
-    )
+    help = "Ignored, kept for compatibility: paths come from datasets.yaml by default."
+    parser.add_argument("--config", action="store_true", help=help)
 
 
 def paths_from_config(parser, args, input_option: str, path_options=()) -> bool:
@@ -159,8 +124,7 @@ def paths_from_config(parser, args, input_option: str, path_options=()) -> bool:
     stray = [option for option in path_options if given(option)]
     if stray:
         parser.error(
-            f"{', '.join(stray)} requires {input_option}; without {input_option} "
-            f"the paths come from datasets.yaml"
+            f"{', '.join(stray)} requires {input_option}; without {input_option} the paths come from datasets.yaml"
         )
     return True
 
@@ -173,11 +137,8 @@ def apply_config_dir_argument(args) -> None:
     that shell scripts invoked further down see the same directory. It is made
     absolute first, because those may run from a different directory.
     """
-    config_dir = getattr(args, "config_dir", None)
-    if config_dir:
-        os.environ[CONFIG_DIR_ENV_VAR] = os.path.abspath(
-            os.path.expanduser(str(config_dir))
-        )
+    if config_dir := getattr(args, "config_dir", None):
+        os.environ[CONFIG_DIR_ENV_VAR] = os.path.abspath(os.path.expanduser(config_dir))
 
 
 def resolve_config_path(value: Union[str, Path]) -> Path:
@@ -192,6 +153,6 @@ def resolve_config_path(value: Union[str, Path]) -> Path:
     points at today.
     """
     path = Path(value)
-    if not path.is_absolute():
-        path = get_config_path() / path
-    return Path(os.path.abspath(path))
+    return Path(
+        os.path.abspath(path if path.is_absolute() else get_config_path() / path)
+    )

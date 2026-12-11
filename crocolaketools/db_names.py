@@ -15,6 +15,7 @@
 #  Originally written by @author enrico <enrico.milanese@whoi.edu>
 
 
+# Databases compatible with CrocoLake; add a new database here
 databases = [
     "ARGO",
     "GLODAP",
@@ -26,7 +27,7 @@ databases = [
     "SPOTS",
 ]
 
-# List of databases and their folder names
+# Folder name of each database
 databases_codenames = {
     "ARGO": "ARGO",
     "GLODAP": "GLODAP",

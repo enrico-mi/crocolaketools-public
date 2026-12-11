@@ -10,6 +10,8 @@
 
 units = {}
 
+# The order matters: the Loader gives a variable such as BBP470 the units of
+# the first name it contains
 units["CROCOLAKE_UNITS"] = {
     "DB_NAME": "-",
     "PLATFORM_NUMBER": "-",

@@ -31,10 +31,7 @@ def _to_datetime64_ns(value):
 
     if not isinstance(value, (pd.Timestamp, np.datetime64, datetime.datetime)):
         return value
-    if pd.isna(value):
-        return value
-
-    return np.datetime64(pd.Timestamp(value).value, "ns")
+    return value if pd.isna(value) else np.datetime64(pd.Timestamp(value).value, "ns")
 
 
 # ------------------------------------------------------------------------------#
@@ -50,13 +47,7 @@ def normalize_filters(filters):
                nanosecond resolution
     """
 
-    if not filters:
-        return filters
-
-    if isinstance(filters[0], tuple):
-        return [(col, op, _to_datetime64_ns(val)) for col, op, val in filters]
-
-    return [
-        [(col, op, _to_datetime64_ns(val)) for col, op, val in group]
-        for group in filters
-    ]
+    if isinstance(filters, tuple):
+        col, op, val = filters
+        return (col, op, _to_datetime64_ns(val))
+    return filters and [normalize_filters(f) for f in filters]

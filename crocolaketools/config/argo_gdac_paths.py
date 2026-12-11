@@ -24,23 +24,19 @@ def argo_gdac_paths(variant: str) -> str:
     """
     key = "ARGO-GDAC_" + variant
     fields = cfgp.get_config_paths_db_dict(key) or {}
-    paths = []
     for field in ("input_path", "outdir_pq"):
         if not fields.get(field):
             raise ValueError(
                 f"{key}.{field} is not set in {cfgp.get_config_paths_file()}."
             )
-        paths.append(str(cfgp.resolve_config_path(fields[field])))
-    return "|".join([variant, *paths])
+        variant += "|" + str(cfgp.resolve_config_path(fields[field]))
+    return variant
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__ or "Print Argo GDAC paths")
     parser.add_argument(
-        "variants",
-        nargs="*",
-        default=["PHY", "BGC"],
-        help="Argo variants to print (default: PHY BGC)",
+        "variants", nargs="*", default=["PHY", "BGC"], help="Argo variants"
     )
     cfgp.add_config_dir_argument(parser)
     args = parser.parse_args(argv)
