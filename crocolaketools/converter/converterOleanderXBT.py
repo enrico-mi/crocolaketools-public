@@ -35,7 +35,8 @@ class ConverterOleanderXBT(ConverterNetCDF):
 
         invars = list(set(db_params.params["OleanderXBT"]) & set(ds.variables))
         df = ds[invars].to_dataframe()
-        df["date_update"] = pd.to_datetime(ds.attrs["date_created"])
+        date_created = pd.to_datetime(ds.attrs["date_created"], utc=True)
+        df["date_update"] = date_created.tz_localize(None)
         return df, invars
 
     # ------------------------------------------------------------------------------#

@@ -562,6 +562,7 @@ class Converter:
         and sort columns by name"""
 
         df = self.pressure_from_depth(df, lat)
+        # not self.standardize_data: subclasses override it with this method
         df = Converter.standardize_data(self, df)
         df = self.add_qc_flags(df, qc_params, 1)
         return df[sorted(df.columns.tolist())]

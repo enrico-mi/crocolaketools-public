@@ -72,7 +72,7 @@ class ConverterSaildrones(ConverterNetCDF):
 
         df = self.assign_depths(df)
         # Ensure all identifiers are non-null AFTER depth assignment
-        df.dropna(subset=["time", "latitude", "longitude", "depth"], inplace=True)
+        df = df.dropna(subset=["time", "latitude", "longitude", "depth"])
 
         # Merge reads from multiple source (sensors) columns into a single
         # croco column
@@ -80,8 +80,9 @@ class ConverterSaildrones(ConverterNetCDF):
 
         df = self.standardize_data(df)
 
-        bgc_cols = ["DOXY", "CHLA", "CDOM", "BBP700"]
-        return self.remove_empty_rows(df, ["TEMP", "PSAL"], bgc_cols)
+        return self.remove_empty_rows(
+            df, ["TEMP", "PSAL"], ["DOXY", "CHLA", "CDOM", "BBP700"]
+        )
 
     # ------------------------------------------------------------------------------#
     ## Assign depths to variables

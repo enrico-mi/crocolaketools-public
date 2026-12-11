@@ -54,6 +54,7 @@ class ConverterSprayGliders(ConverterNetCDF):
         df = ds[invars].to_dataframe()
         date_created = pd.to_datetime(ds.attrs["date_created"], utc=True)
         df["date_update"] = date_created.tz_localize(None)
+        # process_df keeps only the columns in invars
         invars.append("date_update")
         return df, invars
 
