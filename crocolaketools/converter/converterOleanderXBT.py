@@ -12,12 +12,12 @@
 import dask
 import pandas as pd
 from crocolaketools import db_params
-from crocolaketools.converter.converter import Converter
+from crocolaketools.converter.converterNetCDF import ConverterNetCDF
 
 ##########################################################################
 
 
-class ConverterOleanderXBT(Converter):
+class ConverterOleanderXBT(ConverterNetCDF):
     """class ConverterOleanderXBT: methods to generate parquet schemas for
     OleanderXBT netCDF files
     """
@@ -25,22 +25,14 @@ class ConverterOleanderXBT(Converter):
     DB = "OleanderXBT"
 
     # ------------------------------------------------------------------------------#
-    ## Read netcdf files and convert them to dask dataframe
-    def read_to_ddf(self, flist=None, lock=None):
-        """Read list of netCDF files into a dask dataframe of processed data"""
-        return self.read_delayed(flist, lock, self.process_df)
+    ## Read dataset into a pandas dataframe
+    def dataset_to_df(self, ds):
+        """Return the pandas dataframe of the variables of interest of ds, and
+        the list of those variables"""
 
-    # ------------------------------------------------------------------------------#
-    ## Read file to convert into a pandas dataframe
-    @dask.delayed(nout=2)
-    def read_to_df(self, filename=None, lock=None):
-        """Read file (excluding relative path) into a pandas dataframe; returns
-        the dataframe and the list of variables in it"""
-
-        with self.open_nc(filename, lock, engine="netcdf4") as ds:
-            invars = list(set(db_params.params["OleanderXBT"]) & set(ds.variables))
-            df = ds[invars].to_dataframe()
-            df["date_update"] = pd.to_datetime(ds.attrs["date_created"])
+        invars = list(set(db_params.params["OleanderXBT"]) & set(ds.variables))
+        df = ds[invars].to_dataframe()
+        df["date_update"] = pd.to_datetime(ds.attrs["date_created"])
         return df, invars
 
     # ------------------------------------------------------------------------------#

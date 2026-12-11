@@ -16,47 +16,44 @@ import dask.dataframe as dd
 from dask.distributed import Lock
 import pandas as pd
 from crocolaketools import db_params
-from crocolaketools.converter.converter import Converter
+from crocolaketools.converter.converterNetCDF import ConverterNetCDF
 
 ##########################################################################
 
 
-class ConverterSaildrones(Converter):
+def mission_start_year(time):
+    """Year of the first timestamp of the (decoded) time DataArray"""
+    return pd.to_datetime(time.min().item()).year
+
+
+class ConverterSaildrones(ConverterNetCDF):
     """class ConverterSaildrones: methods to generate parquet schemas for
     Saildrones NetCDF files"""
 
     DB = "Saildrones"
+    OPEN_KWARGS = {"cache": False}
 
     def __init__(self, config=None, db_type=None):
         super().__init__(config, db_type)
         # DOXY is provided in μmol/L and must become μmol/kg
         self.cols_to_convert = {"DOXY": "micromol/L2micromol/kg"}
 
-    # ------------------------------------------------------------------------------#
-    ## Read netcdf files and convert them to dask dataframe
-    def read_to_ddf(self, flist=None, lock=None):
-        """Read list of netCDF files into a dask dataframe of processed data"""
-        for fname in flist:
-            if not fname.endswith(".nc"):
-                raise ValueError(f"{fname} does not end with '.nc'.")
-        return self.read_delayed(flist, lock, self.process_df_chunked)
+    def processor(self):
+        return self.process_df_chunked
 
     # ------------------------------------------------------------------------------#
-    ## Read file to convert into a pandas dataframe
-    @dask.delayed(nout=2)
-    def read_to_df(self, filename=None, lock=None):
-        """Read file (excluding relative path) into a pandas dataframe; returns
-        the dataframe and the list of variables in it"""
+    ## Read dataset into a pandas dataframe
+    def dataset_to_df(self, ds):
+        """Return the pandas dataframe of the variables of interest of ds, and
+        the list of those variables"""
 
-        # Hold lock for the entire NetCDF operation to prevent race conditions
-        with self.open_nc(filename, lock, engine="netcdf4", cache=False) as ds:
-            invars = list(set(db_params.params["Saildrones"]) & set(ds.data_vars))
-            df = pd.DataFrame({var: ds[var].values for var in invars})
-            df["wmo_id"] = ds.attrs["wmo_id"]  # use wmo_id as a PLATFORM_NUMBER
-            mission_start_year = pd.to_datetime(ds.time.min().item()).year
+        invars = list(set(db_params.params["Saildrones"]) & set(ds.data_vars))
+        df = pd.DataFrame({var: ds[var].values for var in invars})
+        df["wmo_id"] = ds.attrs["wmo_id"]  # use wmo_id as a PLATFORM_NUMBER
+        start = mission_start_year(ds.time)
 
         # CYCLE_NUMBER 0 starts in 2017, and 2020 was skipped (mission pause)
-        df["CYCLE_NUMBER"] = mission_start_year - 2017 + (mission_start_year >= 2021)
+        df["CYCLE_NUMBER"] = start - 2017 + (start >= 2021)
         return df, invars
 
     # ------------------------------------------------------------------------------#
