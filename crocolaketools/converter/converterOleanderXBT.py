@@ -45,7 +45,7 @@ class ConverterOleanderXBT(ConverterNetCDF):
         temperature"""
 
         df = self.standardize_data(df.reset_index(drop=False))
-        return self.remove_all_NAs(df, ["TEMP"])
+        return self.remove_empty_rows(df, ["TEMP"])
 
     def standardize_data(self, df):
         return self.standardize_from_depth(df, "latitude", ["TEMP", "PRES"])
