@@ -218,7 +218,8 @@ replacement before calling the base conversion path.
 For NetCDF converters using `dask.delayed`:
 
 - subclass `ConverterNetCDF`: its `read_to_ddf()` gathers the delayed results
-  with `self.read_delayed(flist, lock, self.processor())`, and its delayed
+  with `self.read_delayed(flist, lock, dask.delayed(self.processor()))`, so
+  `process_df` is a plain pandas function, and its delayed
   `read_to_df()` opens each dataset with
   `with self.open_nc(filename, lock, ...) as ds:`, which holds the lock while
   the file is open, releases it on errors, and closes the dataset, and passes

@@ -67,7 +67,8 @@ class ConverterNetCDF(Converter):
     ENGINE      -- xarray engine to open the files with
     OPEN_KWARGS -- extra arguments to xarray.open_dataset
 
-    and implement dataset_to_df(ds) and a delayed process_df(df, invars).
+    and implement dataset_to_df(ds) and process_df(df, invars), a plain pandas
+    function.
 
     Large files can be split along one dimension before converting them, as
     dask does not convert large xarray datasets to dataframes efficiently:
@@ -101,10 +102,12 @@ class ConverterNetCDF(Converter):
         """Read list of netCDF files in path (default: tmp_path if the files are
         split, input_path otherwise) into a dask dataframe of processed data"""
         check_nc(flist)
-        return self.read_delayed(flist, lock, self.processor(), path=path)
+        process = dask.delayed(self.processor())
+        return self.read_delayed(flist, lock, process, path=path)
 
     def processor(self):
-        """Delayed function (df, invars) -> processed dataframe"""
+        """Function (df, invars) -> processed pandas dataframe, run in a dask
+        task"""
         return self.process_df
 
     # ------------------------------------------------------------------------------#

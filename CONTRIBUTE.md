@@ -85,7 +85,7 @@ A converter subclasses the base class for its file format, which subclasses `Con
 - **one csv file**: subclass `ConverterCSV` (`converterCSV.py`, e.g. `converterSPOTS`). Set `DEFAULT_FILE`, the file read when no name is given, and optionally `CSV_KWARGS`, extra arguments to `dask.dataframe.read_csv` such as dtypes. Override `prepare_csv(self, ddf)` for changes needed before standardizing, such as renaming legacy columns (`converterGLODAP`).
 - **netCDF files**: subclass `ConverterNetCDF` (`converterNetCDF.py`, e.g. `converterOleanderXBT`). Set `ENGINE` (default `"netcdf4"`) and optionally `OPEN_KWARGS` for `xarray.open_dataset`, and implement:
   - `dataset_to_df(self, ds)`, returning `(df, invars)`, the pandas dataframe of the variables of interest of the open dataset `ds` and the list of those variables;
-  - `process_df(self, df, invars)`, decorated with `@dask.delayed(nout=1)`, returning the standardized dataframe.
+  - `process_df(self, df, invars)`, returning the standardized pandas dataframe; the base class runs it in a dask task.
 
   Each file is read and processed in its own dask task and the results are gathered in one dask dataframe. Files are opened with `open_nc`, which holds the lock while the file is open and closes it; if the lock is not acquired within `LOCK_TIMEOUT` seconds it raises `TimeoutError` rather than skipping the file.
 

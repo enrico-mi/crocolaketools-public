@@ -244,7 +244,7 @@ def read_and_process(converter, fname):
     lock = threading.Lock()
     with dask.config.set(scheduler="synchronous"):
         df, invars = converter.read_to_df(fname, lock).compute()
-        out = converter.process_df(df, invars).compute()
+        out = converter.process_df(df, invars)
     return df, invars, out
 
 

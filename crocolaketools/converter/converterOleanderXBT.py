@@ -9,7 +9,6 @@
 ## @date Wed 16 Jul 2025
 
 ##########################################################################
-import dask
 import pandas as pd
 from crocolaketools import db_params
 from crocolaketools.converter.converterNetCDF import ConverterNetCDF
@@ -37,7 +36,6 @@ class ConverterOleanderXBT(ConverterNetCDF):
 
     # ------------------------------------------------------------------------------#
     ## Process pandas dataframe to standardize it to CrocoLake schema
-    @dask.delayed(nout=1)
     def process_df(self, df, invars):
         """Standardize dataframe to CrocoLake schema and remove rows without
         temperature"""

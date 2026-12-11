@@ -1185,10 +1185,10 @@ class TestConverter:
 
         chunked = converter.process_df_chunked(
             dummy_df, invars, rows_per_chunk=rows_per_chunk
-        ).compute()
+        )
         unchunked = converter.process_df_chunked(
             dummy_df, invars, rows_per_chunk=n_rows * 10
-        ).compute()
+        )
 
         assert len(chunked) == len(unchunked)
         pd.testing.assert_frame_equal(

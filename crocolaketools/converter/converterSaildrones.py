@@ -10,7 +10,6 @@
 ## @date Sat 18 Apr 2025
 
 ##########################################################################
-import dask
 import pandas as pd
 import xarray as xr
 from crocolaketools import db_params
@@ -71,7 +70,6 @@ class ConverterSaildrones(ConverterNetCDF):
 
     # ------------------------------------------------------------------------------#
     ## Process large dataframe in chunks
-    @dask.delayed(nout=1)
     def process_df_chunked(self, df, invars, rows_per_chunk=50000):
         """Process a large dataframe in chunks of rows_per_chunk rows to manage
         memory"""

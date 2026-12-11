@@ -8,7 +8,6 @@
 ## @date Tue 04 Feb 2025
 
 ##########################################################################
-import dask
 import pandas as pd
 from crocolaketools import db_params
 from crocolaketools.converter.converterNetCDF import ConverterNetCDF, repair_str_attrs
@@ -83,7 +82,6 @@ class ConverterSprayGliders(ConverterNetCDF):
 
     # ------------------------------------------------------------------------------#
     ## Process pandas dataframe to standardize it to CrocoLake schema
-    @dask.delayed(nout=1)
     def process_df(self, df, invars):
         """Process pandas dataframe as generated from .nc file, with variables
         invars, to standardize it to CrocoLake schema"""
