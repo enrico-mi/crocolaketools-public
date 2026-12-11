@@ -3,7 +3,7 @@ import pandas as pd
 from crocolaketools import db_params
 from crocolaketools.converter.converterCSV import ConverterCSV
 
-#######################################################################################################
+##########################################################################
 
 PROFILE_COLS = ["TimeSeriesSite", "CRUISE", "STNNBR", "CASTNO"]
 
@@ -14,7 +14,7 @@ class ConverterSPOTS(ConverterCSV):
     DB = "SPOTS"
     DEFAULT_FILE = "spots.csv"
 
-    # -------------------------------------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     ## Convert parquet schema to pandas
     def standardize_data(self, ddf):
         """Standardize dask dataframe to schema consistent across databases"""
@@ -42,9 +42,9 @@ class ConverterSPOTS(ConverterCSV):
         ddf["PSAL_QC"] = ddf["SALNTY_FLAG_W"].where(use_salnty, ctd_flag)
         ddf = ddf.map_partitions(self.add_error_column, "SALNTY", "PSAL")
 
-        ddf = ddf.map_partitions(self.remove_all_NAs, params_to_check + ["PSAL"])
+        ddf = ddf.map_partitions(self.remove_empty_rows, params_to_check + ["PSAL"])
         ddf = ddf.persist()
-        ddf["date_update"] = np.datetime64("2024-02-22T00:00:00.00000000")
+        ddf["date_update"] = np.datetime64("2024-02-22T00:00:00.000000000")
         for value_name in ["OXYGEN", "NITRAT", "PHSPHT", "SILCAT", "ALKALI", "PH_TOT"]:
             ddf = ddf.map_partitions(self.add_error_column, value_name)
 
@@ -52,7 +52,7 @@ class ConverterSPOTS(ConverterCSV):
         ddf = ddf.map_partitions(lambda df: df.mask(df.eq(-999), np.nan))
         return super().standardize_data(ddf)
 
-    # -------------------------------------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     ## Add datetime
     def add_datetime(self, df):
         """Add a single datetime column from SPOTS date and time columns."""
@@ -65,7 +65,7 @@ class ConverterSPOTS(ConverterCSV):
         )
         return df
 
-    # -------------------------------------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     ## Add profile ID
     def add_profile_id(self, ddf):
         """Create deterministic profile identifiers from SPOTS cast metadata."""
@@ -85,7 +85,7 @@ class ConverterSPOTS(ConverterCSV):
             ddf, PROFILE_COLS, profile_key, order, "TimeSeriesSite", "int32"
         )
 
-    # -------------------------------------------------------------------------------------------------------------#
+    # ------------------------------------------------------------------------------#
     ## Add error column
     def add_error_column(self, df, value_name, error_name=None):
         """Add error column <error_name>_ERROR to pandas dataframe, from the

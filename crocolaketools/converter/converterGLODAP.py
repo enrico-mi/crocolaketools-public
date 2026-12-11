@@ -53,23 +53,23 @@ class ConverterGLODAP(ConverterCSV):
 
         # GLODAP's quality control columns end with "f" (e.g. "nitratef")
         # and good values are 0 or 2
-        qc_cols = [
-            p
-            for p in db_params.params["GLODAP2CROCOLAKE"]
-            if p.endswith("f") and p in ddf.columns
-        ]
-        to_check = [p[:-1] for p in qc_cols] + ["temperature"]
+        flags = {
+            param: param[:-1]
+            for param in db_params.params["GLODAP2CROCOLAKE"]
+            if param.endswith("f") and param in ddf.columns
+        }
+        params_to_check = list(flags.values()) + ["temperature"]
 
         def keep_best_values(df):
-            df = self.mask_bad_values(df, {qc: qc[:-1] for qc in qc_cols}, [0, 2])
+            df = self.mask_bad_values(df, flags, [0, 2])
             # temperature and pressure have no dedicated QC flag column of
             # their own, so bad values show up as GLODAP's -9999.0 sentinel
             # fill value instead; replace it with NA
             pres_temp = ["temperature", "pressure"]
             df[pres_temp] = df[pres_temp].replace(-9999.0, pd.NA)
             # remove rows without a valid pressure reading or with all NAs
-            df = self.remove_all_NAs(df, ["pressure"])
-            return self.remove_all_NAs(df, to_check)
+            df = self.remove_empty_rows(df, ["pressure"])
+            return self.remove_empty_rows(df, params_to_check)
 
         ddf = self.add_profile_id(ddf.map_partitions(keep_best_values).persist())
         ddf["date_update"] = np.datetime64("2026-07-28T04:55:00.000000000")
