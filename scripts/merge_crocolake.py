@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-## @file glodap2parquet.py
+## @file merge_crocolake.py
 #
 #
 ## @author Enrico Milanese <enrico.milanese@whoi.edu>
@@ -8,9 +8,7 @@
 ## @date Wed 30 Oct 2024
 
 ##########################################################################
-import argparse
 import logging
-from datetime import datetime
 from pathlib import Path
 
 from crocolaketools.loader.loader import Loader
@@ -18,6 +16,7 @@ from dask.distributed import Client
 
 from crocolaketools.config import config_paths as cfgp
 from crocolaketools.config.crocolake_symlinks import generate_crocolake_symlinks
+from scripts import _cli
 
 ##########################################################################
 
@@ -30,19 +29,13 @@ def configure_logging(log_file, debug=False):
     log_file  -- file to save log to
     debug     -- if True, log debug info
     """
-
-    if not debug:
-        logging.basicConfig(
-            level=logging.INFO,
-            format="%(asctime)s - %(levelname)s - %(message)s",
-            handlers=[logging.FileHandler(log_file, mode="w"), logging.StreamHandler()],
-        )
-    else:
-        logging.basicConfig(
-            level=logging.DEBUG,
-            format="%(asctime)s - %(levelname)s - %(lineno)d - %(message)s",
-            handlers=[logging.FileHandler(log_file, mode="w"), logging.StreamHandler()],
-        )
+    logging.basicConfig(
+        level=logging.DEBUG if debug else logging.INFO,
+        format="%(asctime)s - %(levelname)s - "
+        + ("%(lineno)d - " if debug else "")
+        + "%(message)s",
+        handlers=[logging.FileHandler(log_file, mode="w"), logging.StreamHandler()],
+    )
     logging.info("Starting execution.")
 
 
@@ -62,12 +55,10 @@ def get_cluster_config():
     try:
         return cfgp.get_config_cluster_db_dict(CLUSTER_KEY)
     except KeyError:
+        cluster_file = cfgp.get_config_cluster_file()
         logging.warning(
-            "%s not found in %s; using %s. Add a %s entry sized for the merge.",
-            CLUSTER_KEY,
-            cfgp.get_config_cluster_file(),
-            FALLBACK_CLUSTER,
-            CLUSTER_KEY,
+            f"{CLUSTER_KEY} not found in {cluster_file}; using {FALLBACK_CLUSTER}. "
+            f"Add a {CLUSTER_KEY} entry sized for the merge."
         )
         return dict(FALLBACK_CLUSTER)
 
@@ -108,14 +99,13 @@ def merge_crocolake(db_type, croco_path, outdir, croco_name):
     crocoloader.add_units_to_schema()
     ddf = ddf.repartition(partition_size="300MB")
 
-    name_function = lambda x: f"{croco_name}_{x:04d}.parquet"
     Path(outdir).mkdir(parents=True, exist_ok=True)
 
     print("writing parquet")
     ddf.to_parquet(
         outdir,
         engine="pyarrow",
-        name_function=name_function,
+        name_function=lambda x: f"{croco_name}_{x:04d}.parquet",
         append=False,
         overwrite=True,
         write_metadata_file=True,
@@ -128,49 +118,30 @@ def merge_crocolake(db_type, croco_path, outdir, croco_name):
 
 # ------------------------------------------------------------------------------#
 def main():
-    parser = argparse.ArgumentParser(
-        description="Script to merge CrocoLake into one parquet database"
-    )
-    parser.add_argument("-d", help="CrocoLake type (PHY or BGC)", required=True)
-    parser.add_argument(
-        "-i",
-        help="Path to the CrocoLake symlink directory (default: ln_path in datasets.yaml)",
-        required=False,
-    )
-    parser.add_argument(
-        "-o",
-        help="Destination for merged CrocoLake (required with -i; default: outdir_pq in datasets.yaml)",
-        required=False,
-    )
-    parser.add_argument(
-        "-f",
-        help="Basename for output files",
-        required=False,
-        default="merge_crocolake_out",
+    args, use_config = _cli.parse_args(
+        "Script to merge CrocoLake into one parquet database",
+        {
+            "-d": "CrocoLake type (PHY or BGC)",
+            "-i": "Path to the CrocoLake symlink directory (default: ln_path in datasets.yaml)",
+            "-o": "Destination for merged CrocoLake (required with -i; default: outdir_pq in datasets.yaml)",
+            "-f": "Basename for output files",
+        },
+        {"-d": {"required": True}, "-f": "merge_crocolake_out"},
+        inputs=("-i", ["-o"]),
+        outputs_required=True,
     )
 
-    cfgp.add_config_argument(parser)
-    cfgp.add_config_dir_argument(parser)
-    args = parser.parse_args()
-
-    cfgp.apply_config_dir_argument(args)
-
-    # paths come from datasets.yaml unless -i is given
-    use_config = cfgp.paths_from_config(parser, args, "-i", ["-o"])
-    if not use_config and args.o is None:
-        parser.error("-o is required with -i")
-
-    if not (args.d.upper() == "PHY" or args.d.upper() == "BGC"):
+    db_type = args.d.upper()
+    if db_type not in ("PHY", "BGC"):
         raise ValueError("CrocoLake type must be PHY or BGC.")
 
     if use_config:
-
         print("Using configuration from datasets.yaml")
         print("Generating symlinks for CrocoLake data...")
         # raises if the links cannot be rebuilt, so the merge does not run
-        generate_crocolake_symlinks(args.d.upper())
+        generate_crocolake_symlinks(db_type)
 
-        db_key = "CROCOLAKE_" + args.d.upper()
+        db_key = "CROCOLAKE_" + db_type
         # resolve_config_path already returns an absolute, normalised path;
         # ln_path is the `current` symlink dir, so it must not be dereferenced
         args.i = cfgp.get_config_paths_field(db_key, "ln_path")
@@ -185,16 +156,10 @@ def main():
     logging.info("Merged CrocoLake output path: %s", args.o)
     logging.info("Basename for output files:    %s", args.f)
 
-    merge_crocolake(args.d.upper(), args.i, args.o, args.f)
+    merge_crocolake(db_type, args.i, args.o, args.f)
 
 
 ##########################################################################
 
 if __name__ == "__main__":
-    print(datetime.now())
-    print()
-    main()
-    print("merge_crocolake.py executed successfully")
-    print()
-    print(datetime.now())
-    print(" ")
+    _cli.run(main, __file__)

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
-import argparse
-
-from crocolaketools.config import config_paths as cfgp
 from crocolaketools.downloader.downloaderIOOSGliders import DownloaderIOOSGliders
+from scripts import _cli
 
 
 def download_ioos_gliders(
@@ -20,65 +18,30 @@ def download_ioos_gliders(
 
     # only override datasets.yaml values if explicitly passed via CLI/API;
     # None means "not set, let datasets.yaml decide"
-    if overwrite is not None:
-        config["overwrite"] = overwrite
-    if dryrun is not None:
-        config["dryrun"] = dryrun
-    if sync is not None:
-        config["sync"] = sync
-    if num_threads is not None:
-        config["num_threads"] = num_threads
+    options = dict(overwrite=overwrite, dryrun=dryrun, sync=sync)
+    options["num_threads"] = num_threads
+    config.update({k: v for k, v in options.items() if v is not None})
 
-    downloader = DownloaderIOOSGliders(config=config)
-    return downloader.download()
+    return DownloaderIOOSGliders(config=config).download()
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description=(
-            "Incrementally sync IOOS Glider DAC delayed-mode datasets from "
-            "gliders.ioos.us/erddap to the local path configured in datasets.yaml."
-        )
+    args = _cli.parse_args(
+        "Incrementally sync IOOS Glider DAC delayed-mode datasets from "
+        "gliders.ioos.us/erddap to the local path configured in datasets.yaml.",
+        {
+            "--sync": "Compare server timestamps against local files and re-download updated datasets. Overrides sync setting in datasets.yaml.",
+            "--overwrite": "Re-download all files, even those already present and current.",
+            "--dry-run": "Print a download summary without fetching any files.",
+            "--threads": "Number of parallel download threads. If not set, uses the value from datasets.yaml (num_threads).",
+        },
+        {
+            "--sync": _cli.FLAG,
+            "--overwrite": _cli.FLAG,
+            "--dry-run": {**_cli.FLAG, "dest": "dryrun"},
+            "--threads": {"type": int, "metavar": "N"},
+        },
     )
-    parser.add_argument(
-        "--sync",
-        action="store_true",
-        default=False,
-        dest="sync",
-        help=(
-            "Compare server timestamps against local files and re-download "
-            "updated datasets. Overrides sync setting in datasets.yaml."
-        ),
-    )
-    parser.add_argument(
-        "--overwrite",
-        action="store_true",
-        default=False,
-        help="Re-download all files, even those already present and current.",
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        default=False,
-        dest="dryrun",
-        help="Print a download summary without fetching any files.",
-    )
-    parser.add_argument(
-        "--threads",
-        type=int,
-        default=None,
-        metavar="N",
-        help=(
-            "Number of parallel download threads. "
-            "If not set, uses the value from datasets.yaml (num_threads)."
-        ),
-    )
-
-    cfgp.add_config_argument(parser)
-    cfgp.add_config_dir_argument(parser)
-    args = parser.parse_args()
-
-    cfgp.apply_config_dir_argument(args)
 
     # selects the IOOS_GLIDERS_PHY entry of datasets.yaml; IOOS gliders have PHY only
     config = {"db": "IOOS_GLIDERS", "db_type": "PHY"}
@@ -87,9 +50,9 @@ def main():
     # with argparse defaults
     download_ioos_gliders(
         config=config,
-        overwrite=args.overwrite if args.overwrite else None,
-        dryrun=args.dryrun if args.dryrun else None,
-        sync=args.sync if args.sync else None,
+        overwrite=args.overwrite or None,
+        dryrun=args.dryrun or None,
+        sync=args.sync or None,
         num_threads=args.threads,
     )
 

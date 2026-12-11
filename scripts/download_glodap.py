@@ -9,14 +9,11 @@
 ## @date Fri 13 Mar 2026
 
 ##########################################################################
-import argparse
-from datetime import datetime
-
-from crocolaketools.config import config_paths as cfgp
 from crocolaketools.downloader.downloaderGLODAP import (
     GLODAP_MASTER_FNAME,
     DownloaderGLODAP,
 )
+from scripts import _cli
 
 ##########################################################################
 
@@ -41,11 +38,7 @@ def download_glodap(
     str
         Path to the downloaded file.
     """
-    downloader = DownloaderGLODAP(
-        config=config,
-        fname=fname,
-        overwrite=overwrite,
-    )
+    downloader = DownloaderGLODAP(config=config, fname=fname, overwrite=overwrite)
     return downloader.glodap_download()
 
 
@@ -53,37 +46,17 @@ def download_glodap(
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Download the GLODAPv3 Merged Master File to a local directory."
+    args = _cli.parse_args(
+        "Download the GLODAPv3 Merged Master File to a local directory.",
+        {"--overwrite": "Re-download even if file already exists on disk"},
+        {"--overwrite": _cli.FLAG},
     )
-    parser.add_argument(
-        "--overwrite",
-        action="store_true",
-        default=False,
-        help="Re-download even if file already exists on disk",
-    )
-
-    cfgp.add_config_argument(parser)
-    cfgp.add_config_dir_argument(parser)
-    args = parser.parse_args()
-
-    cfgp.apply_config_dir_argument(args)
-
     # selects the GLODAP_PHY entry of datasets.yaml; one master file serves PHY and BGC
     config = {"db": "GLODAP", "db_type": "PHY"}
-
-    download_glodap(
-        config=config,
-        overwrite=args.overwrite,
-    )
+    download_glodap(config=config, overwrite=args.overwrite)
 
 
 ##########################################################################
 
 if __name__ == "__main__":
-    print(datetime.now())
-    print()
-    main()
-    print("download_glodap.py executed successfully")
-    print()
-    print(datetime.now())
+    _cli.run(main, __file__)

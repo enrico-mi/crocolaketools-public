@@ -9,16 +9,14 @@
 ## @date Sat 21 Mar 2026
 
 ##########################################################################
-import argparse
 import sys
-from datetime import datetime
 
-from crocolaketools.config import config_paths as cfgp
 from crocolaketools.downloader.downloaderSprayGliders import (
     SPRAY_BASE_URL,
     SPRAY_FILES,
     DownloaderSprayGliders,
 )
+from scripts import _cli
 
 ##########################################################################
 
@@ -32,10 +30,7 @@ def download_spraygliders(
     """Download Spray Gliders Level-3 files; see DownloaderSprayGliders.
     Returns (up-to-date paths, {failed dataset ID: reason})."""
     downloader = DownloaderSprayGliders(
-        config=config,
-        fnames=fnames,
-        base_url=base_url,
-        overwrite=overwrite,
+        config=config, fnames=fnames, base_url=base_url, overwrite=overwrite
     )
     paths = downloader.spray_download()
     return paths, downloader.failed
@@ -45,45 +40,23 @@ def select_files(names: list) -> tuple:
     """Return (SPRAY_FILES subset matching names by dataset ID or local
     filename, unmatched names)."""
     by_fname = {fname: dataset_id for dataset_id, fname in SPRAY_FILES.items()}
-    selected = {}
-    unknown = []
-    for name in names:
-        dataset_id = name if name in SPRAY_FILES else by_fname.get(name)
-        if dataset_id is None:
-            unknown.append(name)
-        else:
-            selected[dataset_id] = SPRAY_FILES[dataset_id]
-    return selected, unknown
+    ids = {name: name if name in SPRAY_FILES else by_fname.get(name) for name in names}
+    selected = {i: SPRAY_FILES[i] for i in ids.values() if i is not None}
+    return selected, [name for name, i in ids.items() if i is None]
 
 
 # ------------------------------------------------------------------------------#
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Download Spray Gliders Level-3 NetCDF files to a local directory."
+    args = _cli.parse_args(
+        "Download Spray Gliders Level-3 NetCDF files to a local directory.",
+        {
+            "--overwrite": "Re-download even if files already exist on disk",
+            "--files": "Subset to download, as local filenames or ERDDAP dataset IDs (e.g. --files CORC.nc binnedGS). Defaults to all files.",
+        },
+        {"--overwrite": _cli.FLAG, "--files": {"nargs": "+"}},
     )
-    parser.add_argument(
-        "--overwrite",
-        action="store_true",
-        default=False,
-        help="Re-download even if files already exist on disk",
-    )
-    parser.add_argument(
-        "--files",
-        nargs="+",
-        default=None,
-        help=(
-            "Subset to download, as local filenames or ERDDAP dataset IDs "
-            "(e.g. --files CORC.nc binnedGS). Defaults to all files."
-        ),
-    )
-
-    cfgp.add_config_argument(parser)
-    cfgp.add_config_dir_argument(parser)
-    args = parser.parse_args()
-
-    cfgp.apply_config_dir_argument(args)
 
     # selects the SprayGliders_PHY entry of datasets.yaml; PHY and BGC come from the same files
     config = {"db": "SprayGliders", "db_type": "PHY"}
@@ -96,9 +69,7 @@ def main():
             print(f"Warning: unknown filenames or dataset IDs ignored: {unknown}")
 
     _, failed = download_spraygliders(
-        config=config,
-        fnames=fnames,
-        overwrite=args.overwrite,
+        config=config, fnames=fnames, overwrite=args.overwrite
     )
     if failed:
         sys.exit(1)
@@ -107,9 +78,4 @@ def main():
 ##########################################################################
 
 if __name__ == "__main__":
-    print(datetime.now())
-    print()
-    main()
-    print("download_spraygliders.py executed successfully")
-    print()
-    print(datetime.now())
+    _cli.run(main, __file__)

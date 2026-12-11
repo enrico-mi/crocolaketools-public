@@ -10,14 +10,13 @@
 ## @date Wed 23 Jul 2025
 
 ##########################################################################
-import argparse
-from datetime import datetime
-
-from crocolaketools.config import config_paths as cfgp
 from crocolaketools.downloader.downloaderOleanderXBT import (
     OLEANDER_BASE_URL,
     DownloaderURLList,
 )
+from scripts import _cli
+
+LOG_FILE = "oleanderXBT_download.log"
 
 ##########################################################################
 
@@ -32,7 +31,7 @@ def download_oleanderXBT(
     threads=4,
     dryrun=False,
     overwrite=False,
-    log_file="oleanderXBT_download.log",
+    log_file=LOG_FILE,
 ):
     """Resolve URLs and run the OleanderXBT downloader.
 
@@ -51,12 +50,8 @@ def download_oleanderXBT(
     log_file   : path to log file.
     """
     urls = DownloaderURLList.resolve_urls(
-        url_file=url_file,
-        start_year=start_year,
-        end_year=end_year,
-        base_url=base_url,
+        url_file=url_file, start_year=start_year, end_year=end_year, base_url=base_url
     )
-
     if not urls:
         return
 
@@ -82,82 +77,39 @@ def download_oleanderXBT(
 
 
 def main():
-    parser = argparse.ArgumentParser(
-        description="Download OleanderXBT data from a list of URLs or by specifying years."
+    year = "year for downloading OleanderXBT data"
+    args = _cli.parse_args(
+        "Download OleanderXBT data from a list of URLs or by specifying years.",
+        {
+            "-u --url_file": "Path to a text file containing a list of URLs to download.",
+            "--start_year": f"Start {year} (e.g., 2020).",
+            "--end_year": f"End {year} (e.g., 2024).",
+            "--base_url": "Base URL for constructing download links (default: ERDDAP OleanderXBT).",
+            "--save_to": "Directory to save downloaded and unzipped files.",
+            "--threads": "Number of threads to use for downloading.",
+            "--dryrun": "If set, no files are downloaded.",
+            "--overwrite": "If set, overwrite existing files.",
+            "--log_file": f"Path to log file (default: {LOG_FILE}).",
+        },
+        {
+            "--start_year": {"type": int},
+            "--end_year": {"type": int},
+            "--base_url": OLEANDER_BASE_URL,
+            "--threads": {"type": int, "default": 4},
+            "--dryrun": _cli.FLAG,
+            "--overwrite": _cli.FLAG,
+            "--log_file": LOG_FILE,
+        },
     )
-    parser.add_argument(
-        "-u",
-        "--url_file",
-        help="Path to a text file containing a list of URLs to download.",
-    )
-    parser.add_argument(
-        "--start_year",
-        type=int,
-        help="Start year for downloading OleanderXBT data (e.g., 2020).",
-    )
-    parser.add_argument(
-        "--end_year",
-        type=int,
-        help="End year for downloading OleanderXBT data (e.g., 2024).",
-    )
-    parser.add_argument(
-        "--base_url",
-        type=str,
-        default=OLEANDER_BASE_URL,
-        help="Base URL for constructing download links (default: ERDDAP OleanderXBT).",
-    )
-    parser.add_argument(
-        "--save_to",
-        type=str,
-        default=None,
-        help="Directory to save downloaded and unzipped files.",
-    )
-    parser.add_argument(
-        "--threads",
-        type=int,
-        default=4,
-        help="Number of threads to use for downloading.",
-    )
-    parser.add_argument(
-        "--dryrun", action="store_true", help="If set, no files are downloaded."
-    )
-    parser.add_argument(
-        "--overwrite", action="store_true", help="If set, overwrite existing files."
-    )
-    parser.add_argument(
-        "--log_file",
-        type=str,
-        default="oleanderXBT_download.log",
-        help="Path to log file (default: oleanderXBT_download.log).",
-    )
-
-    cfgp.add_config_argument(parser)
-    cfgp.add_config_dir_argument(parser)
-    args = parser.parse_args()
-    cfgp.apply_config_dir_argument(args)
 
     # selects the OleanderXBT_PHY entry of datasets.yaml; OleanderXBT has PHY only
     config = {"db": "OleanderXBT", "db_type": "PHY"}
-
-    download_oleanderXBT(
-        config=config,
-        url_file=args.url_file,
-        start_year=args.start_year,
-        end_year=args.end_year,
-        base_url=args.base_url,
-        save_to=args.save_to,
-        threads=args.threads,
-        dryrun=args.dryrun,
-        overwrite=args.overwrite,
-        log_file=args.log_file,
-    )
+    # every other option is a download_oleanderXBT argument of the same name
+    options = {k: v for k, v in vars(args).items() if not k.startswith("config")}
+    download_oleanderXBT(config=config, **options)
 
 
 ##########################################################################
 
 if __name__ == "__main__":
-    print(datetime.now())
-    print()
-    main()
-    print()
-    print(datetime.now())
+    _cli.run(main, __file__)

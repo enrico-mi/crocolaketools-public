@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 
-## @file main.py
+## @file argogdac2parquet.py
 #
 #
 ## @author Enrico Milanese <enrico.milanese@whoi.edu>
@@ -8,15 +8,16 @@
 ## @date Tue 03 Sep 2024
 
 ##########################################################################
-import sys
-import argparse
-import os
-from pathlib import Path
-from crocolaketools.config import config_paths as cfgp
-from crocolaketools.downloader.downloaderArgoGDAC import DownloaderArgoGDAC
-from crocolaketools.converter.converterArgoGDAC import ConverterArgoGDAC
 import importlib.metadata
+import os
+import sys
 import time
+from pathlib import Path
+
+from crocolaketools.config import config_paths as cfgp
+from crocolaketools.converter.converterArgoGDAC import ConverterArgoGDAC
+from crocolaketools.downloader.downloaderArgoGDAC import DownloaderArgoGDAC
+from scripts import _cli
 
 ##########################################################################
 
@@ -38,35 +39,25 @@ def convert_variants(
         dl_start_time = time.time()
         print("Updating the Argo databases...")
         print("Destination folder: " + outdir_nc)
-        downloaderArgo = DownloaderArgoGDAC()
-        flist_phy, flist_bgc, metadata_phy, metadata_bgc = downloaderArgo.argo_download(
-            gdac_path, outdir_nc, db, False
+        flist_phy, flist_bgc, metadata_phy, metadata_bgc = (
+            DownloaderArgoGDAC().argo_download(gdac_path, outdir_nc, db, False)
         )
-        dl_elapsed_time = time.time() - dl_start_time
-        print("Download elapsed time: " + str(dl_elapsed_time))
+        print("Download elapsed time: " + str(time.time() - dl_start_time))
 
     else:
         print("Retrieving list of files from the Argo database(s)...")
         print("Looking into folder: " + outdir_nc)
-        flist_phy = []
-        flist_bgc = []
-        metadata_phy = []
-        metadata_bgc = []
 
-        if "PHY" in db:
-            downloaderArgo = DownloaderArgoGDAC()
-            flist_phy, _, metadata_phy, _ = downloaderArgo.argo_download(
-                gdac_path, outdir_nc, ["PHY"], True
-            )
+        def listing(variant):  # (flist_phy, flist_bgc, metadata_phy, metadata_bgc)
+            if variant not in db:
+                return [], [], [], []
+            downloader = DownloaderArgoGDAC()
+            return downloader.argo_download(gdac_path, outdir_nc, [variant], True)
 
+        flist_phy, _, metadata_phy, _ = listing("PHY")
         print("flist_phy: ")
         print(flist_phy)
-
-        if "BGC" in db:
-            downloaderArgo = DownloaderArgoGDAC()
-            _, flist_bgc, _, metadata_bgc = downloaderArgo.argo_download(
-                gdac_path, outdir_nc, ["BGC"], True
-            )
+        _, flist_bgc, _, metadata_bgc = listing("BGC")
 
     if convert_dbs.lower() == "true":
         conv_start_time = time.time()
@@ -77,16 +68,11 @@ def convert_variants(
         print("Files to convert (BGC): ")
         print(flist_bgc)
 
+        flists, metadata = [flist_phy, flist_bgc], [metadata_phy, metadata_bgc]
         ConverterArgoGDAC.convert_dask_tools(
-            [flist_phy, flist_bgc],
-            [metadata_phy, metadata_bgc],
-            db,
-            outdir_parquet,
-            "./schemas/",
+            flists, metadata, db, outdir_parquet, "./schemas/"
         )
-
-        conv_elapsed_time = time.time() - conv_start_time
-        print("Conversion elapsed time: " + str(conv_elapsed_time))
+        print("Conversion elapsed time: " + str(time.time() - conv_start_time))
 
 
 def argogdac2parquet():
@@ -97,108 +83,49 @@ def argogdac2parquet():
     sys.stdout.reconfigure(line_buffering=True)
     sys.stderr.reconfigure(line_buffering=True)
 
-    parser = argparse.ArgumentParser(
-        description="Package to create parquet copy of Argo databases."
+    which = "(see --db option to specify only one of them)"
+    args, use_config = _cli.parse_args(
+        "Package to create parquet copy of Argo databases.",
+        {
+            "--version": "Show version and exit",
+            "-d --download": f" If true (default), the Argo databases are updated {which}",
+            "-c --convert": f" If true (default), the Argo databases are converted to parquet {which}",
+            "--gdac_index": " Folder with the profiles index files (default: two levels above input_path in datasets.yaml; ./data/ with --db_nc)",
+            "--db_nc": " Root folder where databases will be downloaded to (default: input_path in datasets.yaml). Given, the paths come from these options instead of datasets.yaml",
+            "--db_parquet": " Folder where parquet database will be stored to (default: outdir_pq in datasets.yaml; ./data/parquet/ with --db_nc)",
+            "--db": " If not specified, bot Argo Core and BGC profiles are downloaded and/or converted. If 'phy' or 'bgc', only the Core or BGC profiles are downloaded and/or converted.",
+            "--checktime": " If true, it downloads and replaces files only if the file on the server is newer than the one on disk.",
+        },
+        {"--version": _cli.FLAG}
+        | dict.fromkeys(["-d --download", "-c --convert", "--checktime"], "true"),
+        # paths come from datasets.yaml unless --db_nc is given
+        inputs=("--db_nc", ["--gdac_index", "--db_parquet"]),
     )
-    parser.add_argument("--version", action="store_true", help="Show version and exit")
-
-    parser.add_argument(
-        "-d",
-        "--download",
-        type=str,
-        default="true",
-        help=" If true (default), the Argo databases are updated (see --db option to specify only one of them)",
-    )
-
-    parser.add_argument(
-        "-c",
-        "--convert",
-        type=str,
-        default="true",
-        help=" If true (default), the Argo databases are converted to parquet (see --db option to specify only one of them)",
-    )
-
-    parser.add_argument(
-        "--gdac_index",
-        type=str,
-        default=None,
-        help=" Folder with the profiles index files (default: two levels above input_path in datasets.yaml; ./data/ with --db_nc)",
-    )
-
-    parser.add_argument(
-        "--db_nc",
-        type=str,
-        default=None,
-        help=" Root folder where databases will be downloaded to (default: input_path in datasets.yaml). Given, the paths come from these options instead of datasets.yaml",
-    )
-
-    parser.add_argument(
-        "--db_parquet",
-        type=str,
-        default=None,
-        help=" Folder where parquet database will be stored to (default: outdir_pq in datasets.yaml; ./data/parquet/ with --db_nc)",
-    )
-
-    parser.add_argument(
-        "--db",
-        type=str,
-        default=None,
-        help=" If not specified, bot Argo Core and BGC profiles are downloaded and/or converted. If 'phy' or 'bgc', only the Core or BGC profiles are downloaded and/or converted.",
-    )
-
-    parser.add_argument(
-        "--checktime",
-        type=str,
-        default="true",
-        help=" If true, it downloads and replaces files only if the file on the server is newer than the one on disk.",
-    )
-
-    cfgp.add_config_argument(parser)
-    cfgp.add_config_dir_argument(parser)
-    args = parser.parse_args()
-    cfgp.apply_config_dir_argument(args)
 
     if args.version:
         version = importlib.metadata.version(__package__)
         print(f"argo2parquet version: {version}")
         return
 
-    db = args.db
-    if db is None:
-        db = ["PHY", "BGC"]
-    elif isinstance(db, str):
-        db = [db.upper()]
+    db = ["PHY", "BGC"] if args.db is None else [args.db.upper()]
 
-    # paths come from datasets.yaml unless --db_nc is given
-    if cfgp.paths_from_config(
-        parser, args, "--db_nc", ["--gdac_index", "--db_parquet"]
-    ):
+    if use_config:
         print("Using configuration from datasets.yaml")
+        jobs = []
         for variant in db:
             key = "ARGO-GDAC_" + variant
             input_path = cfgp.get_config_paths_field(key, "input_path")
             outdir_parquet = cfgp.get_config_paths_field(key, "outdir_pq")
             os.makedirs(outdir_parquet, exist_ok=True)
-            convert_variants(
-                [variant],
-                str(gdac_index_path(input_path)),
-                str(input_path),
-                str(outdir_parquet),
-                args.download,
-                args.convert,
-            )
+            index = gdac_index_path(input_path)
+            jobs.append(([variant], str(index), str(input_path), str(outdir_parquet)))
     else:
-        convert_variants(
-            db,
-            args.gdac_index or "./data/",
-            args.db_nc,
-            args.db_parquet or "./data/parquet/",
-            args.download,
-            args.convert,
-        )
+        parquet = args.db_parquet or "./data/parquet/"
+        jobs = [(db, args.gdac_index or "./data/", args.db_nc, parquet)]
+    for job in jobs:
+        convert_variants(*job, args.download, args.convert)
 
-    elapsed_time = time.time() - start_time
-    print("Total elapsed time: " + str(elapsed_time))
+    print("Total elapsed time: " + str(time.time() - start_time))
 
 
 ##########################################################################
