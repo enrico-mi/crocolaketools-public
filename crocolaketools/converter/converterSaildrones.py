@@ -35,7 +35,6 @@ class ConverterSaildrones(ConverterNetCDF):
     """
 
     DB = "Saildrones"
-    OPEN_KWARGS = {"cache": False}
     SPLIT_DIM = "row"
 
     def __init__(self, config=None, db_type=None):
