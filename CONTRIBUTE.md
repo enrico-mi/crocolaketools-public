@@ -58,7 +58,7 @@ When developing new converter modules, please follow these guidelines:
 
 - **Module Placement**: Each new converter should be placed in the `converter` modules folder.
 - **Usage Scripts**: Each new converter should be accompanied by a script in the `scripts` folder demonstrating how to use it.
-- **Starting Point**: To develop a new converter module, refer to the existing converters in the `converter` folder as a starting point (`converterSPOTS` for a single .csv file, `converterOleanderXBT` for many netCDF files).
+- **Starting Point**: To develop a new converter module, refer to the existing converters in the `converter` folder as a starting point (`converterSPOTS` for a single .csv file, `converterOleanderXBT` for netCDF files, `converterSprayGliders` for netCDF files that are split before converting).
 - **Shared Utilities**: Shared utilities like dictionaries used to map and rename variables should be added to `crocolaketools/db_names.py` and `crocolaketools/db_params.py`.
 - **Discussion**: Before developing a new converter, it is recommended to discuss its necessity and implementation with a member of the CrocoLake team.
 
@@ -80,16 +80,20 @@ New units go in `crocolaketools/db_units.py` and new unit conversions in `crocol
 
 ### Writing the converter
 
-A converter subclasses `Converter` (in `crocolaketools/converter/converter.py`) and provides:
+A converter subclasses the base class for its file format, which subclasses `Converter` (in `crocolaketools/converter/converter.py`):
+
+- **one csv file**: subclass `ConverterCSV` (`converterCSV.py`, e.g. `converterSPOTS`). Set `DEFAULT_FILE`, the file read when no name is given, and optionally `CSV_KWARGS`, extra arguments to `dask.dataframe.read_csv` such as dtypes. Override `prepare_csv(self, ddf)` for changes needed before standardizing, such as renaming legacy columns (`converterGLODAP`).
+- **netCDF files**: subclass `ConverterNetCDF` (`converterNetCDF.py`, e.g. `converterOleanderXBT`). Set `ENGINE` (default `"netcdf4"`) and optionally `OPEN_KWARGS` for `xarray.open_dataset`, and implement:
+  - `dataset_to_df(self, ds)`, returning `(df, invars)`, the pandas dataframe of the variables of interest of the open dataset `ds` and the list of those variables;
+  - `process_df(self, df, invars)`, decorated with `@dask.delayed(nout=1)`, returning the standardized dataframe.
+
+  Each file is read and processed in its own dask task and the results are gathered in one dask dataframe. Files are opened with `open_nc`, which holds the lock while the file is open and closes it; if the lock is not acquired within `LOCK_TIMEOUT` seconds it raises `TimeoutError` rather than skipping the file.
+
+  Files too large to convert at once can be split along one dimension: set `SPLIT_DIM` and the size of each piece (`SPLIT_SIZE_KEY` in `datasets.yaml`, default `split_size`, and `DEFAULT_SPLIT_SIZE`), then convert with `split_and_convert()`, which writes the pieces to `tmp_path`, converts them and removes `tmp_path` (`converterSprayGliders`, and `converterSaildrones` when `split_size` is set). Values that describe a whole file, such as its first timestamp, must be computed in `file_attrs(self, ds)`, which stores them in each piece's global attributes; `dataset_to_df` then reads them from `ds.attrs` (see `converterSaildrones`).
+
+Each converter provides:
 
 - `DB = "<DB>"`, the name in `db_names.databases`. The inherited constructor then accepts either a config dictionary or only `db_type="phy"`/`"bgc"`, and reads the rest from `datasets.yaml`.
-- A reader returning a dask dataframe of standardized data:
-  - **one csv file**: set `DEFAULT_FILE` and implement `read_to_df(self, filename=None, lock=None)` as `return self.standardize_data(self.read_csv(filename))`; the inherited `read_to_ddf` calls it.
-  - **many netCDF files**: implement `read_to_ddf(self, flist, lock)` as `return self.read_delayed(flist, lock, self.process_df)`, where
-    - `read_to_df(self, filename, lock)` is decorated with `@dask.delayed(nout=2)`, opens the file with `with self.open_nc(filename, lock) as ds:` and returns `(df, invars)`, the pandas dataframe and the variables read;
-    - `process_df(self, df, invars)` is decorated with `@dask.delayed(nout=1)` and returns the standardized dataframe.
-
-    `open_nc` holds the lock while the file is open and closes it; if the lock is not acquired within `LOCK_TIMEOUT` seconds it raises `TimeoutError` rather than skipping the file.
 - `standardize_data(self, data)`: the source-specific steps (dates into `JULD`, QC flags, error columns, profile numbers, fill values), then `return super().standardize_data(data)`. The base method renames columns with `params["<DB>2CROCOLAKE"]`, drops the variables outside the PHY or BGC schema, adds the missing `_QC` and `_ERROR` columns, sets `DB_NAME`, wraps `LONGITUDE` to [-180, 180) and casts to the schema.
 - Optionally, `self.cols_to_convert = {column: key}` in `__init__` (after calling `super().__init__`), to convert units with a function of `units_conversion.conversion_map` (see `converterSaildrones`).
 
@@ -98,11 +102,14 @@ The base class provides helpers for common steps:
 | Helper | Use |
 |---|---|
 | `add_profile_number` | number the profiles of each platform from 1 when the source has no cycle number (`converterSPOTS`, `converterGLODAP`) |
-| `standardize_from_depth` | compute `PRES` from depth with GSW, standardize, and set QC flags to 1 (`converterOleanderXBT`) |
+| `mask_bad_values` | set to NA the values, and their flags, whose QC flag is not good (`converterSPOTS`, `converterGLODAP`) |
+| `merge_sources` | merge source columns mapped to the same CrocoLake variable, e.g. two sensors, keeping the first value that is not NA (`converterSaildrones`) |
+| `pressure_from_depth` | compute `PRES` from depth with GSW |
+| `standardize_from_depth` | `pressure_from_depth`, standardize, and set QC flags to 1 (`converterOleanderXBT`) |
 | `add_qc_flags` | set QC flags for variables that have none in the source |
 | `remove_all_NAs`, `remove_empty_rows` | drop rows without measurements |
 
-`convert()` then runs the whole pipeline: it reads the files, adds the derived variables if `add_derived_vars`, converts units, reorders the columns, drops duplicate rows, sorts by `PLATFORM_NUMBER`, `CYCLE_NUMBER` and `PRES`, and writes parquet. Override `convert()` only if the dataset needs extra steps (see `converterSaildrones` and `converterSprayGliders`).
+`convert()` then runs the whole pipeline: it reads the files, adds the derived variables if `add_derived_vars`, converts units, reorders the columns, drops duplicate rows, sorts by `PLATFORM_NUMBER`, `CYCLE_NUMBER` and `PRES`, and writes parquet. Override `convert()` only if the dataset needs extra steps.
 
 A more detailed guide, with checks for profile numbering, QC semantics and validation, is in `.github/agents/converter-builder.agent.md`.
 

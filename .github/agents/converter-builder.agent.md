@@ -59,15 +59,18 @@ Update `crocolaketools/db_names.py` with the canonical database name.
 
 ## 3. Implement the converter
 
-Create `crocolaketools/converter/converter<DB>.py` inheriting from
-`Converter`.
+Create `crocolaketools/converter/converter<DB>.py` inheriting from the base
+class for the file format: `ConverterCSV` for one csv file, `ConverterNetCDF`
+for netCDF files. Both inherit from `Converter`.
 
 Set the class attribute `DB = "<DB>"`; the inherited constructor accepts
-either a config dictionary or only `db_type`. The methods a subclass provides
-(`read_to_df`, `read_to_ddf`, `standardize_data`, `cols_to_convert`) and the
-helpers of the base class are listed in `CONTRIBUTE.md`, section "Writing the
-converter". Start from `converterSPOTS.py` (one csv file) or
-`converterOleanderXBT.py` (many netCDF files).
+either a config dictionary or only `db_type`. The attributes and methods a
+subclass provides (`DEFAULT_FILE` and `prepare_csv` for csv; `ENGINE`,
+`dataset_to_df` and `process_df` for netCDF; `standardize_data` and
+`cols_to_convert` for both) and the helpers of the base classes are listed in
+`CONTRIBUTE.md`, section "Writing the converter". Start from
+`converterSPOTS.py` (one csv file), `converterOleanderXBT.py` (netCDF files)
+or `converterSprayGliders.py` (netCDF files split before converting).
 
 Match the style of existing converters:
 
@@ -123,7 +126,7 @@ Examples:
 
 ```python
 ddf = ddf.map_partitions(add_datetime)
-ddf = ddf.map_partitions(keep_best_values, flag_column)
+ddf = ddf.map_partitions(self.mask_bad_values, {flag_column: value_column}, [2])
 ddf = ddf.map_partitions(add_error_column, value_name)
 ```
 
@@ -174,18 +177,21 @@ assumptions:
 - **GLODAP:** single CSV, source QC flags ending in `f`, custom profile
   numbering, and complex global Dask operations for progressive IDs. Good
   precedent for casts and per-platform/profile-number semantics.
-- **SprayGliders:** large NetCDF files require a separate `prepare_data()` step
-  that chunks only the profile dimension into temporary NetCDF files. Use a
-  Dask `Lock` for shared NetCDF access, restart the client between preparation
-  and conversion when necessary, and clean up temporary files afterward.
-  `call_guess_schema` is enabled because data is built from delayed pandas
-  results.
+- **SprayGliders:** large NetCDF files are split along the profile dimension
+  into temporary NetCDF files (`SPLIT_DIM = "profile"`, `chunk_profile` in
+  `datasets.yaml`) by `ConverterNetCDF.split_and_convert()`, which also
+  converts the pieces and removes them. `scripts/spray2parquet.py` passes a
+  function that restarts the dask client between splitting and converting, to
+  free memory. `call_guess_schema` is enabled because data is built from
+  delayed pandas results.
 - **Saildrones:** delayed NetCDF reads may need explicit row chunking for
-  memory control. Multiple sensor columns can map to one CrocoLake variable
-  and must be merged deliberately. Sensor depths are defined by
+  memory control (`process_df_chunked`); the files can also be split along
+  `row` by setting `split_size` in `datasets.yaml`. Multiple sensor columns can
+  map to one CrocoLake variable and are merged with `merge_sources()`. Sensor depths are defined by
   `Saildrones_depth_map`, observations are reshaped to long depth records, and
   `DOXY` uses a configured unit conversion. Its cycle number is derived from
-  mission start year and is not a generic cast counter; verify whether that
+  mission start year, computed for the whole file before splitting
+  (`file_attrs()`), and is not a generic cast counter; verify whether that
   source-specific convention is appropriate before reusing it.
 - **OleanderXBT:** delayed NetCDF processing is simpler, but still requires
   locks, explicit resource cleanup, pressure calculation from depth, and
@@ -211,13 +217,15 @@ replacement before calling the base conversion path.
 
 For NetCDF converters using `dask.delayed`:
 
-- gather the delayed results with `self.read_delayed(flist, lock, process)`;
-- open datasets inside the delayed function with
+- subclass `ConverterNetCDF`: its `read_to_ddf()` gathers the delayed results
+  with `self.read_delayed(flist, lock, self.processor())`, and its delayed
+  `read_to_df()` opens each dataset with
   `with self.open_nc(filename, lock, ...) as ds:`, which holds the lock while
-  the file is open, releases it on errors, and closes the dataset;
+  the file is open, releases it on errors, and closes the dataset, and passes
+  it to your `dataset_to_df(ds)`;
 - if the lock is not acquired within `LOCK_TIMEOUT` seconds, `open_nc` raises
   `TimeoutError` instead of skipping the file; use `hold_lock()` for other
-  shared operations that need a lock (see `ConverterSprayGliders`);
+  shared operations that need a lock (see `ConverterNetCDF.store_chunks`);
 - return both the pandas dataframe and the variables actually read when
   downstream processing needs source-variable metadata;
 - provide Dask metadata when custom partition functions cannot infer it;
@@ -406,7 +414,8 @@ When implementing a converter, consult these files directly:
   `scripts/_cli.py`
 - Cast/profile numbering and global Dask grouping:
   `crocolaketools/converter/converterGLODAP.py`
-- Temporary NetCDF chunking and cleanup:
+- Temporary NetCDF splitting and cleanup:
+  `crocolaketools/converter/converterNetCDF.py`, used by
   `crocolaketools/converter/converterSprayGliders.py`
 - Delayed NetCDF, sensor merging, depth mapping, and unit conversion:
   `crocolaketools/converter/converterSaildrones.py`
