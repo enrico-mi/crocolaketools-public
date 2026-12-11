@@ -10,15 +10,16 @@
 ## @date Sat 18 Apr 2025
 
 ##########################################################################
-from pathlib import Path
 import dask
-import dask.dataframe as dd
-from dask.distributed import Lock
 import pandas as pd
+import xarray as xr
 from crocolaketools import db_params
 from crocolaketools.converter.converterNetCDF import ConverterNetCDF
 
 ##########################################################################
+
+#: global attribute of the split pieces with the mission's first year
+MISSION_START_ATTR = "crocolake_mission_start_year"
 
 
 def mission_start_year(time):
@@ -28,10 +29,15 @@ def mission_start_year(time):
 
 class ConverterSaildrones(ConverterNetCDF):
     """class ConverterSaildrones: methods to generate parquet schemas for
-    Saildrones NetCDF files"""
+    Saildrones NetCDF files
+
+    The files can be split along row by setting split_size in datasets.yaml
+    (default: not split); then convert them with split_and_convert.
+    """
 
     DB = "Saildrones"
     OPEN_KWARGS = {"cache": False}
+    SPLIT_DIM = "row"
 
     def __init__(self, config=None, db_type=None):
         super().__init__(config, db_type)
@@ -50,11 +56,18 @@ class ConverterSaildrones(ConverterNetCDF):
         invars = list(set(db_params.params["Saildrones"]) & set(ds.data_vars))
         df = pd.DataFrame({var: ds[var].values for var in invars})
         df["wmo_id"] = ds.attrs["wmo_id"]  # use wmo_id as a PLATFORM_NUMBER
-        start = mission_start_year(ds.time)
+        # a piece of a split file has the year of the whole file
+        start = ds.attrs.get(MISSION_START_ATTR)
+        start = mission_start_year(ds.time) if start is None else int(start)
 
         # CYCLE_NUMBER 0 starts in 2017, and 2020 was skipped (mission pause)
         df["CYCLE_NUMBER"] = start - 2017 + (start >= 2021)
         return df, invars
+
+    def file_attrs(self, ds):
+        """The mission's first year, which sets CYCLE_NUMBER"""
+        time = xr.decode_cf(ds[["time"]])["time"].compute(scheduler="synchronous")
+        return {MISSION_START_ATTR: mission_start_year(time)}
 
     # ------------------------------------------------------------------------------#
     ## Process large dataframe in chunks
@@ -113,26 +126,3 @@ class ConverterSaildrones(ConverterNetCDF):
 
     def standardize_data(self, df):
         return self.standardize_from_depth(df, "latitude", ["TEMP", "PSAL", "PRES"])
-
-    # ------------------------------------------------------------------------------#
-    ## Convert file
-    def convert(self, filenames=None, filepath=None):
-        """Override convert to handle single file to compute delayed operations,
-        and delegate to base class for multiple files.
-        """
-
-        if filenames is None:
-            guess_path = Path(filepath or self.input_path)
-            filenames = [p.name for p in guess_path.iterdir()]
-        if isinstance(filenames, str):
-            filenames = [filenames]
-        if len(filenames) > 1:
-            return super().convert(filenames=filenames, filepath=filepath)
-
-        df, invars = self.read_to_df(filenames[0], Lock())
-        df = self.process_df_chunked(df, invars).compute()
-        ddf = dd.from_pandas(df, npartitions=1)
-        self.call_guess_schema = True
-        if self.add_derived_vars:
-            ddf = self.compute_derived_variables(ddf)
-        self.finalize_and_store(ddf, sort=False)

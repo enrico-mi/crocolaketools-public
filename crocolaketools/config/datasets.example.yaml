@@ -36,6 +36,7 @@
 #                 except CROCOLAKE itself
 #   chunk_size: files converted at a time (ARGO-GDAC)
 #   chunk_profile: profiles per netCDF chunk (SprayGliders)
+#   split_size: rows per netCDF piece (Saildrones; default: files are not split)
 #   num_procs: download processes (ARGO-GDAC)
 #   num_threads: parallel download threads
 
