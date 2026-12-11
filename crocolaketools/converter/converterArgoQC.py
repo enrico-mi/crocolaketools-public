@@ -112,27 +112,26 @@ class ConverterArgoQC(Converter):
         df  --  updated dataframe
         """
 
-        df = df.copy()
+        cols = {}
         for param in param_basenames:
             dm = df[param + "_DATA_MODE" if db_type == "BGC" else "DATA_MODE"]
             adj = param + "_ADJUSTED"
             adjusted = df[adj].notna() & df[adj + "_QC"].isin(GOOD_QC)
             adjusted &= dm.isin(["A", "D"])
-            # core variables in real time come with param set to param (not
-            # param+"_ADJUSTED")
             core = param in ["PRES", "TEMP", "PSAL"]
             realtime = core & df[param].notna() & df[param + "_QC"].isin(GOOD_QC)
             realtime &= dm == "R"
 
-            # Keep best values reducing the number of columns, NA otherwise
+            # adjusted value if good, else real-time value if good (never its
+            # error), else NA
             for sfx, dtype in KEPT_COLS:
-                col = param + sfx
-                df.loc[adjusted, col] = df.loc[adjusted, adj + sfx]
-                no_value = ~(adjusted | realtime) | (realtime & (sfx == "_ERROR"))
-                df.loc[no_value, col] = pd.NA
-                if df[col].dtypes != dtype + "[pyarrow]":
-                    df[col] = df[col].astype(dtype + "[pyarrow]")
-        return df
+                dtype += "[pyarrow]"
+                keep_rt = realtime & (sfx != "_ERROR")
+                # a missing column (e.g. Argo has no <PARAM>_ERROR) is all NA
+                value = df.get(param + sfx, pd.Series(pd.NA, index=df.index))
+                value = value.astype(dtype).where(keep_rt)
+                cols[param + sfx] = df[adj + sfx].astype(dtype).where(adjusted, value)
+        return df.assign(**cols)
 
     # ------------------------------------------------------------------------------#
     ## Keep only rows with good POSITION_QC and JULD_QC
