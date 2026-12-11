@@ -226,9 +226,12 @@ class Converter:
         # Materialize here to prevent later shuffles (drop_duplicates,
         # sort_rows) to silently re-applying the conversion multiple times
         ddf = self.convert_units(ddf).persist()
-        ddf = self.reorder_columns(ddf).drop_duplicates()
+        # persisting each stage keeps sort_values (to find divisions),
+        # repartition (to measure sizes) and to_parquet from each recomputing
+        # the stages before them
+        ddf = self.reorder_columns(ddf).drop_duplicates().persist()
         if sort:
-            ddf = self.sort_rows(ddf).repartition(partition_size="300MB")
+            ddf = self.sort_rows(ddf).persist().repartition(partition_size="300MB")
         self.to_parquet(ddf)
 
     # ------------------------------------------------------------------------------#
