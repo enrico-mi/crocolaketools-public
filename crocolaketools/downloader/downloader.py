@@ -13,12 +13,11 @@
 ##########################################################################
 import logging
 import shutil
+import time
 import warnings
 import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from typing import Union
-from urllib.parse import urlparse
 
 import requests
 from tqdm import tqdm
@@ -31,10 +30,6 @@ from crocolaketools.config import config_paths as cfgp
 
 def first_reachable_url(urls, timeout=10):
     """Return the first URL in urls that answers a HEAD request.
-
-    Arguments:
-        urls    -- candidate URLs, tried in order
-        timeout -- seconds to wait for each candidate
 
     Raises RuntimeError if none of them answer, so a caller never starts a
     download against a dead host.
@@ -56,18 +51,14 @@ class Downloader:
     databases, mirroring the Converter's path handling.
     """
 
-    # ------------------------------------------------------------------ #
-    # Constructors/Destructors                                           #
-    # ------------------------------------------------------------------ #
-
     def __init__(self, config=None):
         """Constructor
 
         Arguments:
 
         config -- configuration dictionary. Must contain at least 'db' and
-                  'db_type'. If any value is not specified, defaults in
-                  datasets.yaml are used; user-provided values override them.
+                  'db_type'. Keys it does not have are read from
+                  datasets.yaml (and written into config).
 
         Relevant fields used by Downloader implementations:
         db            -- database name (e.g., 'OleanderXBT')
@@ -77,110 +68,63 @@ class Downloader:
         dryrun        -- if True, print summary without downloading (default: False)
         num_threads   -- number of parallel download threads (default: 4)
         """
-
         if config is None:
             raise ValueError("No config argument provided to Downloader.")
 
-        db = config["db"]
-        db_type = config["db_type"].upper()
-
+        db, db_type = config["db"], config["db_type"].upper()
         config_disk = cfgp.get_config_paths_db_dict(db + "_" + db_type)
-
-        config_user_keys = list(config.keys())
-        config_disk_keys = list(config_disk.keys())
-
-        read_keys = [k for k in config_disk_keys if k not in config_user_keys]
-        if len(read_keys) > 0:
-            for k in ["db", "db_type"]:
-                if not config[k] == config_disk[k]:
-                    warnings.warn(
-                        f"User-specified and config file are not matching at key {k} (got {config[k]} and {config_disk[k]}), the user-specified value {config[k]} is used"
-                    )
+        read_keys = [k for k in config_disk if k not in config]
+        for k in ["db", "db_type"] if read_keys else []:
+            if config[k] != config_disk[k]:
+                warnings.warn(
+                    f"User-specified and config file are not matching at key {k} (got {config[k]} and {config_disk[k]}), the user-specified value {config[k]} is used"
+                )
         for k in read_keys:
             config[k] = config_disk[k]
-
         print("Downloader configuration:")
         print(config)
 
-        # Basic validation and assignments
-        if isinstance(db, str):
-            if db in db_names.databases:
-                self.db = db
-                print("Setting up downloader for " + self.db + " database.")
-            else:
-                raise ValueError(
-                    "Database db must be one of " + str(db_names.databases)
-                )
-        elif db is not None:
-            raise ValueError("Database db not a string.")
-        else:
-            raise ValueError("No database provided.")
+        if db not in db_names.databases:
+            raise ValueError("Database db must be one of " + str(db_names.databases))
+        if db_type not in ["PHY", "BGC"]:
+            raise ValueError("Database db_type must be one of ['PHY', 'BGC']")
+        self.db, self.db_type = db, db_type
+        print(f"Setting up downloader for {db} database, using {db_type} parameters.")
 
-        if isinstance(db_type, str):
-            if db_type in ["PHY", "BGC"]:
-                self.db_type = db_type
-                print("Using " + self.db_type + " parameters.")
-            else:
-                raise ValueError(
-                    "Database db_type must be one of " + str(["PHY", "BGC"])
-                )
-        elif db is not None:
-            raise ValueError("Database type db_type not a string.")
-
-        input_path = cfgp.resolve_config_path(config["input_path"])
-        # Ensure destination exists for downloads
-        input_path.mkdir(parents=True, exist_ok=True)
-        self.input_path = input_path
+        self.input_path = cfgp.resolve_config_path(config["input_path"])
+        self.input_path.mkdir(parents=True, exist_ok=True)
         print("Original files will be stored at " + str(self.input_path))
 
-        # Common download options -- subclasses may override these after
-        # calling super().__init__() if they accept them as constructor args.
+        # subclasses may override these with their own constructor arguments
         self.overwrite = config.get("overwrite", False)
         self.dryrun = config.get("dryrun", False)
         self.num_threads = config.get("num_threads", 4)
 
-    # ------------------------------------------------------------------ #
-    # Methods                                                            #
-    # ------------------------------------------------------------------ #
-
-    def _is_already_downloaded(self, local_path: Union[str, Path]) -> bool:
-        """Return True if the file exists on disk and overwrite is False.
-
-        Parameters
-        ----------
-        local_path : absolute path to the expected local file.
-
-        Returns
-        -------
-        bool
-            True if the file should be skipped (exists and overwrite=False).
-        """
-        return (not self.overwrite) and Path(local_path).is_file()
+    def _is_already_downloaded(self, local_path) -> bool:
+        """Return True (and say so) if local_path exists and overwrite is False."""
+        if self.overwrite or not Path(local_path).is_file():
+            return False
+        print(
+            f"File already present at {local_path}. "
+            "Use overwrite=True or use '--overwrite' flag to force re-download."
+        )
+        return True
 
     @staticmethod
-    def _download_file(url: str, local_path: Union[str, Path]) -> None:
+    def _download_file(url, local_path, on_first_byte=None, timeout=120) -> None:
         """Stream url to local_path with a tqdm progress bar.
 
         Downloads to a temporary file first and renames it to local_path
-        only after the download completes successfully. This prevents
-        corrupt partial files from being left on disk if the download
-        fails or is interrupted mid-way. If the download fails, the
-        temporary file is deleted automatically.
-
-        Parameters
-        ----------
-        url        : remote URL to fetch.
-        local_path : destination file path (parent directory must exist).
-
-        Raises
-        ------
-        requests.exceptions.RequestException
-            Propagated from requests on any HTTP or connection error.
+        only after the download completes, so a failed or interrupted
+        download never leaves a corrupt file behind. on_first_byte, if
+        given, is called once the first data chunk arrives. Errors from
+        requests are propagated.
         """
         local_path = Path(local_path)
         tmp_path = local_path.with_name(local_path.name + ".tmp")
+        t0 = time.monotonic()
         try:
-            with requests.get(url, stream=True, timeout=120) as response:
+            with requests.get(url, stream=True, timeout=timeout) as response:
                 response.raise_for_status()
                 total_size = int(response.headers.get("content-length", 0))
                 with (
@@ -194,62 +138,40 @@ class Downloader:
                     ) as bar,
                 ):
                     for chunk in response.iter_content(chunk_size=8192):
-                        size = fh.write(chunk)
-                        bar.update(size)
+                        if chunk and on_first_byte is not None:
+                            on_first_byte()
+                            on_first_byte = None
+                        bar.update(fh.write(chunk))
+                    size = bar.n
             tmp_path.replace(local_path)
         except Exception:
             tmp_path.unlink(missing_ok=True)
             raise
+        logging.info(
+            "%s: %.1f MiB in %.1fs.",
+            local_path.name,
+            size / 2**20,
+            time.monotonic() - t0,
+        )
 
     @staticmethod
-    def unzip_file(zip_path: Union[str, Path]) -> None:
-        """Extract a zip archive to its parent directory and delete the zip.
-
-        Cleans up any __MACOSX metadata folder that macOS-created archives
-        may include.
-
-        Parameters
-        ----------
-        zip_path : path to the zip file to extract.
-        """
+    def unzip_file(zip_path) -> None:
+        """Extract a zip archive to its parent directory and delete the zip,
+        removing the __MACOSX folder macOS-created archives may include."""
         zip_path = Path(zip_path)
-        extract_dir = zip_path.parent
         with zipfile.ZipFile(zip_path, "r") as zip_ref:
-            zip_ref.extractall(extract_dir)
-
-        # Remove __MACOSX metadata folder if present
-        macosx_path = extract_dir / "__MACOSX"
-        if macosx_path.is_dir():
-            shutil.rmtree(macosx_path)
-
+            zip_ref.extractall(zip_path.parent)
+        shutil.rmtree(zip_path.parent / "__MACOSX", ignore_errors=True)
         zip_path.unlink()
 
     def download_parallel(
-        self,
-        url_path_pairs: list,
-        num_threads: int = 4,
-        dryrun: bool = False,
+        self, url_path_pairs: list, num_threads: int = 4, dryrun: bool = False
     ) -> tuple:
-        """Download multiple (url, local_path) pairs concurrently.
+        """Download (url, local_path) pairs with num_threads threads and
+        return the (completed, failed) counts.
 
-        Uses ThreadPoolExecutor to call _download_file() for each pair.
-        Logs progress and returns counts of completed and failed downloads.
-
-        In dryrun mode, sends a HEAD request to each URL to retrieve the
-        expected file size and prints a summary of what would be downloaded
-        and how much disk space it would require.
-
-        Parameters
-        ----------
-        url_path_pairs : list of (url, local_path) tuples to download.
-        num_threads    : number of concurrent download threads.
-        dryrun         : if True, print a download summary without
-                         fetching any files.
-
-        Returns
-        -------
-        tuple
-            (completed, failed) counts.
+        With dryrun, print what would be downloaded and its size (from a
+        HEAD request) instead.
         """
         actual_threads = min(num_threads, len(url_path_pairs))
         logging.info(
@@ -259,70 +181,50 @@ class Downloader:
         )
 
         if dryrun:
-            total_bytes = 0
-            rows = []
+            total_bytes, nb_new = 0, 0
+            print("\nDry run summary:")
             for url, local_path in url_path_pairs:
-                already = Path(local_path).is_file()
                 size_bytes = 0
-                size_str = "unknown"
                 try:
                     head = requests.head(url, timeout=10, allow_redirects=True)
-                    if "content-length" in head.headers:
-                        size_bytes = int(head.headers["content-length"])
-                        size_str = self._format_size(size_bytes)
+                    size_bytes = int(head.headers.get("content-length", 0))
                 except requests.RequestException:
                     pass
-
-                status = "already exists, would skip" if already else "would download"
+                already = Path(local_path).is_file()
                 if not already:
                     total_bytes += size_bytes
-                rows.append((Path(local_path).name, size_str, status))
-
-            print("\nDry run summary:")
-            for fname, size, status in rows:
-                print(f"  {fname:<40} {size:>10}   ({status})")
+                    nb_new += 1
+                status = "already exists, would skip" if already else "would download"
+                print(
+                    f"  {Path(local_path).name:<40} {self._format_size(size_bytes):>10}   ({status})"
+                )
             print(
                 f"\nTotal to download: {self._format_size(total_bytes)} "
-                f"across {sum(1 for _, _, s in rows if 'would download' in s)} file(s)."
+                f"across {nb_new} file(s).\n"
             )
-            print()
             return len(url_path_pairs), 0
 
-        completed = 0
-        failed = 0
-
+        completed = failed = 0
         with ThreadPoolExecutor(max_workers=actual_threads) as executor:
-            future_to_url = {
+            futures = {
                 executor.submit(self._download_file, url, local_path): url
                 for url, local_path in url_path_pairs
             }
-
-            for future in as_completed(future_to_url):
-                url = future_to_url[future]
+            for future in as_completed(futures):
                 try:
                     future.result()
                     completed += 1
-                    logging.info("Downloaded %s", url)
+                    logging.info("Downloaded %s", futures[future])
                 except Exception as exc:
                     failed += 1
-                    logging.error("Failed to download %s: %s", url, exc)
+                    logging.error("Failed to download %s: %s", futures[future], exc)
 
         logging.info("Download completed. Success: %d, Failed: %d", completed, failed)
         return completed, failed
 
     @staticmethod
     def _format_size(size_bytes: int) -> str:
-        """Return a human-readable string for a size in bytes.
-
-        Parameters
-        ----------
-        size_bytes : size in bytes.
-
-        Returns
-        -------
-        str
-            Human-readable size string (e.g. '1.29 MB', '623 KB').
-        """
+        """Return a human-readable string for a size in bytes (e.g. '1.29 MB')."""
         if size_bytes == 0:
             return "unknown"
         for unit in ["B", "KB", "MB", "GB"]:
@@ -330,8 +232,3 @@ class Downloader:
                 return f"{size_bytes:.2f} {unit}"
             size_bytes /= 1024
         return f"{size_bytes:.2f} TB"
-
-
-##########################################################################
-if __name__ == "__main__":
-    Downloader()

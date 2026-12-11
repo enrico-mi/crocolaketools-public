@@ -11,11 +11,10 @@
 ## @date Wed 23 Jul 2025
 
 ##########################################################################
+import html
 import logging
 import re
-import html as html_module
 from pathlib import Path
-from typing import Union
 from urllib.parse import urlparse
 
 import requests
@@ -35,23 +34,14 @@ OLEANDER_BASE_URL = (
 class DownloaderURLList(Downloader):
     """class DownloaderURLList: build and download a list of OleanderXBT URLs.
 
-    This class handles OleanderXBT-specific logic: resolving which years
-    are available on the ERDDAP server, constructing the zip URLs for
-    each year, and calling the shared download_parallel() and unzip_file()
-    methods from the Downloader base class.
-
-    The base class provides all shared tools: _download_file(), unzip_file(),
-    _is_already_downloaded(), and download_parallel().
+    Resolves which years are available on the ERDDAP server, builds the
+    zip URL of each year, downloads the zips in parallel and extracts them.
 
     Typical usage
     -------------
     >>> downloader = DownloaderURLList(urls=urls, num_threads=4)
     >>> downloader.download()
     """
-
-    # ------------------------------------------------------------------ #
-    # Constructors/Destructors                                           #
-    # ------------------------------------------------------------------ #
 
     def __init__(
         self,
@@ -61,7 +51,7 @@ class DownloaderURLList(Downloader):
         overwrite: bool = False,
         dryrun: bool = False,
         config: dict = None,
-        base_dir: Union[str, Path] = None,
+        base_dir=None,
     ):
         """Constructor.
 
@@ -77,149 +67,78 @@ class DownloaderURLList(Downloader):
         base_dir    : optional destination directory. If None, uses the
                       input_path resolved by the base Downloader.
         """
-        if config is None:
-            config = {
-                "db": "OleanderXBT",
-                "db_type": "PHY",
-            }
-        super().__init__(config)
-
+        super().__init__(config or {"db": "OleanderXBT", "db_type": "PHY"})
         self.urls = urls
         base_dir = (
             base_dir if base_dir is not None else getattr(self, "input_path", None)
         )
         self.base_dir = None if base_dir is None else Path(base_dir)
         self.log_file = log_file
-        # Override base class defaults with subclass-specific values
         self.num_threads = num_threads
         self.overwrite = overwrite
         self.dryrun = dryrun
         configure_logging(self.log_file)
 
-    # ------------------------------------------------------------------ #
-    # Public interface                                                     #
-    # ------------------------------------------------------------------ #
-
     def download(self) -> tuple:
-        """Download all URLs, unzip each archive, and return (completed, failed).
-
-        For each URL, the zip is downloaded to base_dir, then extracted
-        via the inherited unzip_file() method (which also deletes the zip
-        and cleans up __MACOSX folders).
-
-        Files whose corresponding NetCDF output already exists on disk are
-        skipped unless overwrite=True.
-
-        Returns
-        -------
-        tuple
-            (completed, failed) counts.
-        """
-        # Build (url, local_zip_path) pairs, skipping already-present files
+        """Download all URLs to base_dir, unzip each archive, and return
+        (completed, failed). Years whose NetCDF files already exist are
+        skipped unless overwrite=True."""
         url_path_pairs = []
         for url in self.urls:
-            zip_fname = Path(urlparse(url).path).name
-            zip_path = self.base_dir / zip_fname
-
+            zip_path = self.base_dir / Path(urlparse(url).path).name
             if not self.overwrite and self._nc_files_exist(zip_path):
-                logging.info("NetCDF files for %s already exist, skipping.", zip_fname)
-                continue
-
-            url_path_pairs.append((url, zip_path))
-
+                logging.info(
+                    "NetCDF files for %s already exist, skipping.", zip_path.name
+                )
+            else:
+                url_path_pairs.append((url, zip_path))
         if not url_path_pairs:
             logging.info("Nothing to download.")
             return 0, 0
 
-        # Download all zips in parallel using the base class method
         completed, failed = self.download_parallel(
-            url_path_pairs,
-            num_threads=self.num_threads,
-            dryrun=self.dryrun,
+            url_path_pairs, num_threads=self.num_threads, dryrun=self.dryrun
         )
-
-        # Extract each downloaded zip
-        if not self.dryrun:
-            for _url, zip_path in url_path_pairs:
-                if zip_path.is_file():
-                    try:
-                        self.unzip_file(zip_path)
-                        logging.info("Extracted %s", zip_path)
-                        print(f"Extracted {zip_path.name}")
-                    except Exception as exc:
-                        logging.error("Failed to extract %s: %s", zip_path, exc)
-
+        for _url, zip_path in [] if self.dryrun else url_path_pairs:
+            if zip_path.is_file():
+                try:
+                    self.unzip_file(zip_path)
+                    logging.info("Extracted %s", zip_path)
+                    print(f"Extracted {zip_path.name}")
+                except Exception as exc:
+                    logging.error("Failed to extract %s: %s", zip_path, exc)
         return completed, failed
 
-    # ------------------------------------------------------------------ #
-    # Private helpers                                                      #
-    # ------------------------------------------------------------------ #
-
-    def _nc_files_exist(self, zip_path: Union[str, Path]) -> bool:
-        """Return True if NetCDF files for this zip already exist locally.
-
-        Checks the destination directory for .nc files whose names start
-        with the same year prefix as the zip filename.
-
-        Parameters
-        ----------
-        zip_path : expected local path of the zip archive.
-        """
+    def _nc_files_exist(self, zip_path) -> bool:
+        """Return True if the directory of zip_path has .nc files whose names
+        start with the year the zip filename starts with."""
         zip_path = Path(zip_path)
-        extract_dir = zip_path.parent
         year = zip_path.name[:4]
-        if not extract_dir.is_dir():
-            return False
-        return any(
-            f.suffix == ".nc" and f.name.startswith(year) for f in extract_dir.iterdir()
+        return zip_path.parent.is_dir() and any(
+            f.suffix == ".nc" and f.name.startswith(year)
+            for f in zip_path.parent.iterdir()
         )
 
     # ------------------------------------------------------------------ #
-    # Class methods (OleanderXBT-specific URL building)                   #
+    # OleanderXBT-specific URL building                                  #
     # ------------------------------------------------------------------ #
 
     @staticmethod
     def get_available_years(base_url: str = OLEANDER_BASE_URL) -> list:
-        """Query the ERDDAP directory listing and return available years.
-
-        Parameters
-        ----------
-        base_url : ERDDAP files base URL for OleanderXBT.
-
-        Returns
-        -------
-        list of int
-            Sorted list of years for which zip files are available.
-        """
+        """Return the sorted years that have a zip file in the ERDDAP
+        directory listing at base_url."""
         try:
             response = requests.get(base_url, timeout=30)
             response.raise_for_status()
-            html_text = html_module.unescape(response.text)
-            year_matches = re.findall(r"(\d{4})_xbt_nc\.zip", html_text)
-            return sorted(
-                set(int(y) for y in year_matches if y.isdigit() and len(y) == 4)
-            )
         except requests.RequestException as exc:
             logging.error("Error fetching directory listing: %s", exc)
             return []
+        years = re.findall(r"(\d{4})_xbt_nc\.zip", html.unescape(response.text))
+        return sorted(set(int(y) for y in years))
 
     @staticmethod
-    def build_urls(
-        years: list,
-        base_url: str = OLEANDER_BASE_URL,
-    ) -> list:
-        """Build download URLs for the given list of years.
-
-        Parameters
-        ----------
-        years    : list of years to build URLs for.
-        base_url : ERDDAP files base URL for OleanderXBT.
-
-        Returns
-        -------
-        list of str
-            One zip URL per year.
-        """
+    def build_urls(years: list, base_url: str = OLEANDER_BASE_URL) -> list:
+        """Return the zip URL of each year in years."""
         return [f"{base_url}/{year}_xbt_nc.zip" for year in years]
 
     @staticmethod
@@ -229,60 +148,34 @@ class DownloaderURLList(Downloader):
         end_year: int = None,
         base_url: str = OLEANDER_BASE_URL,
     ) -> list:
-        """Resolve the list of URLs to download based on user arguments.
-
-        Handles three cases:
-        - url_file provided: read URLs from file
-        - start_year and end_year provided: build URLs for that year range
+        """Resolve the list of URLs to download based on user arguments:
+        - url_file provided: read URLs from file, one per line
+        - start_year and end_year provided: URLs for that (inclusive) range
         - neither provided: prompt user and download all available years
-
-        Parameters
-        ----------
-        url_file   : path to a text file containing one URL per line.
-        start_year : first year to download (inclusive).
-        end_year   : last year to download (inclusive).
-        base_url   : ERDDAP base URL for OleanderXBT.
-
-        Returns
-        -------
-        list of str
-            URLs to download, or empty list if cancelled.
+        Returns an empty list if cancelled.
         """
         available_years = DownloaderURLList.get_available_years(base_url)
-
         if not available_years:
             print("Could not fetch available years from the server. Exiting.")
             return []
-
-        min_year = min(available_years)
-        max_year = max(available_years)
+        min_year, max_year = min(available_years), max(available_years)
 
         if url_file:
             with open(url_file, "r") as f:
                 return [url.strip() for url in f if url.strip()]
-
-        elif start_year and end_year:
-            adjusted = max(start_year, min_year)
+        if start_year and end_year:
             if start_year < min_year:
                 print(
                     f"Warning: start year {start_year} is before {min_year}. Adjusting."
                 )
-            years = range(adjusted, end_year + 1)
+            years = range(max(start_year, min_year), end_year + 1)
             return DownloaderURLList.build_urls(years, base_url)
 
-        else:
-            print(
-                f"\nWarning: No --url_file or --start_year/--end_year provided. "
-                f"Defaulting to all available years ({min_year}-{max_year})."
-            )
-            response = input("Do you want to continue? (y/N): ").strip().lower()
-            if response != "y":
-                print("Download cancelled.")
-                return []
-            return DownloaderURLList.build_urls(available_years, base_url)
-
-
-##########################################################################
-
-if __name__ == "__main__":
-    DownloaderURLList(urls=[])
+        print(
+            f"\nWarning: No --url_file or --start_year/--end_year provided. "
+            f"Defaulting to all available years ({min_year}-{max_year})."
+        )
+        if input("Do you want to continue? (y/N): ").strip().lower() != "y":
+            print("Download cancelled.")
+            return []
+        return DownloaderURLList.build_urls(available_years, base_url)

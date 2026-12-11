@@ -32,27 +32,18 @@ SPRAY_DATASETS_URL = (
 
 # ERDDAP dataset ID -> local filename (fixed; ConverterSprayGliders uses it).
 # The remote filename is read from the listing.
-SPRAY_FILES = {
-    "binnedCalypso": "Calypso.nc",
-    "binnedCORC": "CORC.nc",
-    "binnedCUGNalong": "CUGN_along.nc",
-    "binnedCUGN56": "CUGN_line_56.nc",
-    "binnedCUGN66": "CUGN_line_66.nc",
-    "binnedCUGN80": "CUGN_line_80.nc",
-    "binnedCUGN90": "CUGN_line_90.nc",
-    "binnedCUGN93": "CUGN_line_93.nc",
-    "binnedFLEAT": "FLEAT.nc",
-    "binnedGoM": "GoM.nc",
-    "binnedGS": "GulfStream.nc",
-    "binnedHawaii": "Hawaii.nc",
-    "binnedMabSwot": "mab_swot.nc",
-    "binnedNASCar": "NASCar.nc",
-    "binnedNLIWI_IWISE": "NLIWI_IWISE.nc",
-    "binnedOKMC": "OKMC.nc",
-    "binnedPEACH": "PEACH.nc",
-    "binnedRoger": "ROGER.nc",
-    "binnedSolomon": "Solomon.nc",
-}
+SPRAY_FILES = dict(
+    s.split(":")
+    for s in (
+        "binnedCalypso:Calypso.nc binnedCORC:CORC.nc binnedCUGNalong:CUGN_along.nc "
+        "binnedCUGN56:CUGN_line_56.nc binnedCUGN66:CUGN_line_66.nc "
+        "binnedCUGN80:CUGN_line_80.nc binnedCUGN90:CUGN_line_90.nc "
+        "binnedCUGN93:CUGN_line_93.nc binnedFLEAT:FLEAT.nc binnedGoM:GoM.nc "
+        "binnedGS:GulfStream.nc binnedHawaii:Hawaii.nc binnedMabSwot:mab_swot.nc "
+        "binnedNASCar:NASCar.nc binnedNLIWI_IWISE:NLIWI_IWISE.nc binnedOKMC:OKMC.nc "
+        "binnedPEACH:PEACH.nc binnedRoger:ROGER.nc binnedSolomon:Solomon.nc"
+    ).split()
+)
 
 _HEADERS = {"User-Agent": "Mozilla/5.0"}
 ##########################################################################
@@ -66,10 +57,6 @@ class DownloaderSprayGliders(Downloader):
     self.fnames. Files with the server's size and mtime are skipped.
     Failures are collected in self.failed (dataset ID -> reason).
     """
-
-    # ------------------------------------------------------------------ #
-    # Constructors/Destructors                                             #
-    # ------------------------------------------------------------------ #
 
     def __init__(
         self,
@@ -90,23 +77,12 @@ class DownloaderSprayGliders(Downloader):
         overwrite   : re-download unchanged files
         datasets_url: allDatasets query for binned datasets
         """
-        if config is None:
-            config = {
-                "db": "SprayGliders",
-                "db_type": "PHY",
-            }
-
-        super().__init__(config)
-
-        self.fnames = fnames if fnames is not None else SPRAY_FILES
+        super().__init__(config or {"db": "SprayGliders", "db_type": "PHY"})
+        self.fnames = SPRAY_FILES if fnames is None else fnames
         self.base_url = base_url
         self.overwrite = overwrite
         self.datasets_url = datasets_url
         self.failed = {}
-
-    # ------------------------------------------------------------------ #
-    # Public interface                                                     #
-    # ------------------------------------------------------------------ #
 
     def spray_download(self) -> list:
         """Download the files in self.fnames; return the up-to-date paths.
@@ -158,50 +134,47 @@ class DownloaderSprayGliders(Downloader):
             print(f"\n{len(self.failed)} Spray dataset(s) failed:")
             for dataset_id, reason in self.failed.items():
                 print(f"  {dataset_id}: {reason}")
-
         return up_to_date
 
     def get_url(self, dataset_id: str) -> str:
         """Return the URL of the single .nc file of dataset_id."""
-        entry = self._remote_nc_entry(dataset_id)
-        return f"{self.base_url}/{dataset_id}/{entry['name']}"
+        return (
+            f"{self.base_url}/{dataset_id}/{self._remote_nc_entry(dataset_id)['name']}"
+        )
+
+    @staticmethod
+    def _get_csv(url: str) -> csv.DictReader:
+        response = requests.get(url, timeout=30, headers=_HEADERS)
+        response.raise_for_status()
+        return csv.DictReader(io.StringIO(response.text))
 
     def list_remote_files(self, dataset_id: str) -> list:
         """Return the listing of dataset_id as dicts with 'name',
-        'mtime_ms' (epoch ms) and 'size' (bytes)."""
+        'mtime_ms' (epoch ms) and 'size' (bytes); both None for directories."""
         url = f"{self.base_url}/{dataset_id}/.csv"
-        response = requests.get(url, timeout=30, headers=_HEADERS)
-        response.raise_for_status()
-        reader = csv.DictReader(io.StringIO(response.text))
-        expected = {"Name", "Last modified", "Size"}
-        if reader.fieldnames is None or not expected <= set(reader.fieldnames):
+        reader = self._get_csv(url)
+        if not {"Name", "Last modified", "Size"} <= set(reader.fieldnames or []):
             raise RuntimeError(
                 f"unexpected listing header {reader.fieldnames} at {url}"
             )
-        entries = []
-        for row in reader:
-            name = row["Name"]
-            if not name:
-                continue
-            if name.endswith("/"):
-                entries.append({"name": name, "mtime_ms": None, "size": None})
-                continue
-            entries.append(
-                {
-                    "name": name,
-                    "mtime_ms": int(row["Last modified"]),
-                    "size": int(row["Size"]),
-                }
-            )
-        return entries
+        return [
+            {
+                "name": row["Name"],
+                "mtime_ms": (
+                    None if row["Name"].endswith("/") else int(row["Last modified"])
+                ),
+                "size": None if row["Name"].endswith("/") else int(row["Size"]),
+            }
+            for row in reader
+            if row["Name"]
+        ]
 
     def list_binned_datasets(self) -> list:
         """Return the IDs of all binned datasets on the server."""
-        response = requests.get(self.datasets_url, timeout=30, headers=_HEADERS)
-        response.raise_for_status()
-        rows = list(csv.reader(io.StringIO(response.text)))
-        # skip header and ERDDAP's empty first row
-        return [r[0] for r in rows[1:] if r and r[0]]
+        # skip ERDDAP's empty first row
+        return [
+            r["datasetID"] for r in self._get_csv(self.datasets_url) if r["datasetID"]
+        ]
 
     def check_new_datasets(self) -> list:
         """Warn about, and return, server datasets not in SPRAY_FILES."""
@@ -218,41 +191,29 @@ class DownloaderSprayGliders(Downloader):
             )
         return new_ids
 
-    # ------------------------------------------------------------------ #
-    # Helpers                                                              #
-    # ------------------------------------------------------------------ #
-
     def _remote_nc_entry(self, dataset_id: str) -> dict:
         """Return the listing entry of the single .nc file; raise
         RuntimeError on zero or several."""
-        entries = [
-            e
-            for e in self.list_remote_files(dataset_id)
-            if not e["name"].endswith("/") and e["name"].endswith(".nc")
+        names = [
+            e for e in self.list_remote_files(dataset_id) if e["name"].endswith(".nc")
         ]
-        if len(entries) != 1:
-            names = [e["name"] for e in entries]
+        if len(names) != 1:
             raise RuntimeError(
-                f"expected one .nc file in {dataset_id}, found {len(entries)}: {names}"
+                f"expected one .nc file in {dataset_id}, found {len(names)}: "
+                f"{[e['name'] for e in names]}"
             )
-        return entries[0]
+        return names[0]
 
     def _needs_download(self, local_path: Path, entry: dict) -> bool:
         """Return True if local_path must be (re-)downloaded."""
         if self.overwrite or not local_path.is_file():
             return True
         st = local_path.stat()
-        if st.st_size != entry["size"]:
-            return True
-        local_mtime_ms = st.st_mtime_ns // 1_000_000
-        return local_mtime_ms < entry["mtime_ms"]
+        return (
+            st.st_size != entry["size"]
+            or st.st_mtime_ns // 1_000_000 < entry["mtime_ms"]
+        )
 
     def _fail(self, dataset_id: str, reason: str) -> None:
         print(f"Error: {dataset_id}: {reason}")
         self.failed[dataset_id] = reason
-
-
-##########################################################################
-
-if __name__ == "__main__":
-    DownloaderSprayGliders()

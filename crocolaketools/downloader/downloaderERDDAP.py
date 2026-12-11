@@ -11,38 +11,42 @@
 
 ################################################################################################
 import logging
+import re
 import shutil
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Callable, List, Optional, Tuple, Union
+from typing import Callable, List, Optional, Tuple
 
 import pandas as pd
 import requests
-from requests.exceptions import ChunkedEncodingError
-from requests.exceptions import ConnectionError as RequestsConnectionError
-from requests.exceptions import ReadTimeout
-
-from crocolaketools.downloader.downloader import Downloader
-
 from erddapy import ERDDAP
 from erddapy.core.url import urlopen
+from requests.exceptions import ChunkedEncodingError, HTTPError, ReadTimeout
+from requests.exceptions import ConnectionError as RequestsConnectionError
+
+from crocolaketools.downloader.downloader import Downloader
 
 ERDDAP_TS_FMT = "%Y-%m-%dT%H:%M:%SZ"
 TMP_CHUNKS_DIR = "tmp_chunks"
 
 # Retry settings for transient server errors on (503, 429, 500)
 RETRY_STATUS_CODES = {429, 500, 503}
-
 RETRY_BACKOFF = [15, 30, 60]  # seconds to wait before each retry
 MAX_RETRIES = len(RETRY_BACKOFF)
 # tried in descending order; if a chunk returns 413, the next size down is used
 CHUNK_SCHEDULE_HOURS = [24, 12, 6]
 
 HTTP_TIMEOUT = (30, 600)  # (connect_timeout, read_timeout) seconds
-STREAM_CHUNK_SIZE = 8192  # 8 KiB per iter_content block
+
+
+def _http_status(exc) -> Optional[int]:
+    """Return the status code of an HTTPError, None for anything else."""
+    if isinstance(exc, HTTPError) and exc.response is not None:
+        return exc.response.status_code
+    return None
 
 
 class FirstByteGate:
@@ -59,24 +63,17 @@ class FirstByteGate:
         self._sem = threading.Semaphore(0)
 
     def wait(self):
-        """
-        Block until the current chunk signals it has started streaming.
-        """
+        """Block until the current chunk signals it has started streaming."""
         self._sem.acquire()
 
-    def release(self):
-        self._sem.release()
-
     def make_callback(self) -> Callable:
-        """
-        Return a callable that releases the gate exactly once.
-        """
+        """Return a callable that releases the gate exactly once."""
         released = threading.Event()
 
         def _once():
             if not released.is_set():
                 released.set()
-                self.release()
+                self._sem.release()
 
         return _once
 
@@ -93,13 +90,13 @@ class NoOpGate:
         pass
 
     def make_callback(self) -> Callable:
-        def _noop():
-            pass
-
-        return _noop
+        return lambda: None
 
 
 class DownloaderERDDAP(Downloader):
+    """Base class for downloaders that sync the datasets of an ERDDAP server
+    to one parquet file each. Subclasses set SERVER_URL and may override
+    _filter_datasets() and _request_variables()."""
 
     SERVER_URL: str = ""
     PROTOCOL: str = "tabledap"
@@ -108,7 +105,6 @@ class DownloaderERDDAP(Downloader):
     def __init__(self, config: dict = None):
         if config is None:
             raise ValueError("No config argument provided to DownloaderERDDAP.")
-
         super().__init__(config)
 
         self.server_url = config.get("server_url", self.SERVER_URL)
@@ -116,25 +112,28 @@ class DownloaderERDDAP(Downloader):
         self.response_format = config.get("response_format", self.RESPONSE_FORMAT)
         # if False, chunk requests fire without the first-byte gate (see NoOpGate)
         self.gated_parallel_download = config.get("gated_parallel_download", True)
+        # sync=True: compare server timestamps, re-download updated files
+        # sync=False: download missing files only, no timestamp check
+        self.sync = config.get("sync", False)
 
         # Optional user-defined constraints from datasets.yaml.
         # Supports all 7 ERDDAP tabledap operators: =, !=, =~, <, <=, >, >=
         # time>= / time<= clamp the chunking window in _download_one.
         # All other constraints are passed to ERDDAP on every chunk request.
-        _c = config.get("constraints", {})
-        self.time_start = self._parse_time(_c.pop("time>=", None))
-        self.time_end = self._parse_time(_c.pop("time<=", None))
-        self.extra_constraints = _c
+        constraints = dict(config.get("constraints", {}))
+        self.time_start = self._parse_time(constraints.pop("time>=", None))
+        self.time_end = self._parse_time(constraints.pop("time<=", None))
+        self.extra_constraints = constraints
 
         # dataset_id -> coverage bounds from the allDatasets catalogue,
         # filled by list_dataset_ids() and used to skip datasets whose
         # coverage cannot match the constraints
         self._dataset_bounds = {}
+        self._erddap = ERDDAP(server=self.server_url, protocol=self.protocol)
 
-        self._erddap = ERDDAP(
-            server=self.server_url,
-            protocol=self.protocol,
-        )
+    # ------------------------------------------------------------------ #
+    # Catalogue and dataset metadata                                     #
+    # ------------------------------------------------------------------ #
 
     def list_dataset_ids(self) -> list:
         """
@@ -146,36 +145,21 @@ class DownloaderERDDAP(Downloader):
         """
         self._erddap._dataset_id = "allDatasets"
         self._erddap.constraints = {}
-        self._erddap.variables = [
-            "datasetID",
-            "minTime",
-            "maxTime",
-            "minLatitude",
-            "maxLatitude",
-            "minLongitude",
-            "maxLongitude",
-            "minAltitude",
-            "maxAltitude",
+        self._erddap.variables = ["datasetID"] + [
+            m + v
+            for v in ("Time", "Latitude", "Longitude", "Altitude")
+            for m in ("min", "max")
         ]
-
         df = self._erddap.to_pandas()
         # csvp responses append units to the column names, e.g. "minTime (UTC)"
         df.columns = [c.split(" (")[0] for c in df.columns]
-
-        dataset_ids = df["datasetID"].tolist()
-
-        if "allDatasets" in dataset_ids:
-            dataset_ids.remove("allDatasets")
-
         self._dataset_bounds = self._parse_bounds(df)
-
+        dataset_ids = [d for d in df["datasetID"] if d != "allDatasets"]
         return self._filter_datasets(dataset_ids)
 
     @staticmethod
     def _parse_time(ts: Optional[str]) -> Optional[datetime]:
-        """
-        Parse an ERDDAP timestamp string into an aware UTC datetime.
-        """
+        """Parse an ERDDAP timestamp string into an aware UTC datetime."""
         if ts is None:
             return None
         return datetime.strptime(ts, ERDDAP_TS_FMT).replace(tzinfo=timezone.utc)
@@ -197,31 +181,21 @@ class DownloaderERDDAP(Downloader):
                 return None
             return None if pd.isna(value) else value
 
+        def _time(value):
+            value = pd.to_datetime(value, utc=True, errors="coerce")
+            return None if pd.isna(value) else value.to_pydatetime()
+
         bounds = {}
-        for row in df.itertuples(index=False):
-            t_min = pd.to_datetime(
-                getattr(row, "minTime", None), utc=True, errors="coerce"
-            )
-            t_max = pd.to_datetime(
-                getattr(row, "maxTime", None), utc=True, errors="coerce"
-            )
-
-            depth_min = depth_max = None
-            alt_min = _num(getattr(row, "minAltitude", None))
-            alt_max = _num(getattr(row, "maxAltitude", None))
-            if alt_min is not None and alt_max is not None:
-                depth_min, depth_max = sorted((-alt_min, -alt_max))
-
-            bounds[row.datasetID] = {
-                "t_min": None if pd.isna(t_min) else t_min.to_pydatetime(),
-                "t_max": None if pd.isna(t_max) else t_max.to_pydatetime(),
-                "lat_min": _num(getattr(row, "minLatitude", None)),
-                "lat_max": _num(getattr(row, "maxLatitude", None)),
-                "lon_min": _num(getattr(row, "minLongitude", None)),
-                "lon_max": _num(getattr(row, "maxLongitude", None)),
-                "depth_min": depth_min,
-                "depth_max": depth_max,
-            }
+        for row in df.to_dict("records"):
+            b = {f"t_{m}": _time(row.get(m + "Time")) for m in ("min", "max")}
+            for key, name in (("lat", "Latitude"), ("lon", "Longitude")):
+                b.update(
+                    {f"{key}_{m}": _num(row.get(m + name)) for m in ("min", "max")}
+                )
+            alt = [_num(row.get("minAltitude")), _num(row.get("maxAltitude"))]
+            depths = sorted(-a for a in alt) if None not in alt else [None, None]
+            b["depth_min"], b["depth_max"] = depths
+            bounds[row["datasetID"]] = b
         return bounds
 
     def _intersects_constraints(self, dataset_id: str) -> bool:
@@ -239,39 +213,19 @@ class DownloaderERDDAP(Downloader):
         b = self._dataset_bounds.get(dataset_id)
         if not b:
             return True
-
         c = self.extra_constraints
-
-        def disjoint(lo, hi, want_lo, want_hi):
+        wanted = {"t": (self.time_start, self.time_end)}
+        for key, var in (("lat", "latitude"), ("lon", "longitude"), ("depth", "depth")):
+            wanted[key] = (
+                c.get(var + ">=", c.get(var + ">")),
+                c.get(var + "<=", c.get(var + "<")),
+            )
+        for key, (want_lo, want_hi) in wanted.items():
+            lo, hi = b[key + "_min"], b[key + "_max"]
             if want_hi is not None and lo is not None and lo > want_hi:
-                return True
+                return False
             if want_lo is not None and hi is not None and hi < want_lo:
-                return True
-            return False
-
-        if disjoint(b["t_min"], b["t_max"], self.time_start, self.time_end):
-            return False
-        if disjoint(
-            b["lat_min"],
-            b["lat_max"],
-            c.get("latitude>=", c.get("latitude>")),
-            c.get("latitude<=", c.get("latitude<")),
-        ):
-            return False
-        if disjoint(
-            b["lon_min"],
-            b["lon_max"],
-            c.get("longitude>=", c.get("longitude>")),
-            c.get("longitude<=", c.get("longitude<")),
-        ):
-            return False
-        if disjoint(
-            b["depth_min"],
-            b["depth_max"],
-            c.get("depth>=", c.get("depth>")),
-            c.get("depth<=", c.get("depth<")),
-        ):
-            return False
+                return False
         return True
 
     @staticmethod
@@ -280,15 +234,9 @@ class DownloaderERDDAP(Downloader):
         Extract the variable names from constraint keys like
         "chlorophyll<=" or "pressure>=".
         """
-        # two-character operators first so "<=" is not read as "<"
-        ops = (">=", "<=", "!=", "=~", ">", "<", "=")
-        variables = set()
-        for key in constraints:
-            for op in ops:
-                if key.endswith(op):
-                    variables.add(key[: -len(op)])
-                    break
-        return variables
+        # the shortest name wins, so "<=" is not read as "<"
+        pattern = re.compile(r"(.*?)(>=|<=|!=|=~|>|<|=)")
+        return {m[1] for key in constraints if (m := pattern.fullmatch(key))}
 
     def _missing_constraint_variables(self, dataset_id: str) -> set:
         """
@@ -301,12 +249,12 @@ class DownloaderERDDAP(Downloader):
         fetched, nothing is reported missing and the server gets to decide.
         """
         wanted = self._constraint_variables(self.extra_constraints)
-        if not wanted:
-            return set()
-        available = self.get_dataset_variables(dataset_id)
-        if not available:
-            return set()
-        return wanted - available
+        available = wanted and self.get_dataset_variables(dataset_id)
+        return wanted - available if available else set()
+
+    def _request_variables(self, dataset_id: str) -> Optional[list]:
+        """Variables to request from dataset_id; None requests all of them."""
+        return None
 
     def get_dataset_url(
         self,
@@ -315,11 +263,12 @@ class DownloaderERDDAP(Downloader):
         time_end: Optional[datetime] = None,
     ) -> str:
         """
-        Build the download URL for a dataset with optional time constraints.
-        Subclasses override this to add variable selection or extra constraints.
+        Build the download URL for a dataset with optional time constraints,
+        the extra constraints from the config, and the variables chosen by
+        _request_variables().
         """
         self._erddap._dataset_id = dataset_id
-        self._erddap.variables = None
+        self._erddap.variables = self._request_variables(dataset_id)
         self._erddap.constraints = {}
 
         constraints = {}
@@ -327,60 +276,129 @@ class DownloaderERDDAP(Downloader):
             constraints["time>="] = time_start.strftime(ERDDAP_TS_FMT)
         if time_end is not None:
             constraints["time<="] = time_end.strftime(ERDDAP_TS_FMT)
-
         constraints.update(self.extra_constraints)
 
+        # pass constraints explicitly, even as an empty dict, so that erddapy
+        # does not fall back to stale self.constraints from a previous call
         return self._erddap.get_download_url(
-            response=self.response_format,
-            constraints=constraints if constraints else {},
+            response=self.response_format, constraints=constraints
         )
 
-    def get_server_timestamp(self, dataset_id: str) -> Optional[datetime]:
-        """
-        Fetch last-modified timestamp from the ERDDAP info endpoint.
-        """
+    def _info(self, dataset_id: str) -> pd.DataFrame:
+        """Return the info table of dataset_id from the ERDDAP info endpoint."""
         url = self._erddap.get_info_url(dataset_id=dataset_id, response="csv")
+        return pd.read_csv(urlopen(url))
+
+    @staticmethod
+    def _global_time(info: pd.DataFrame, attr: str, fmts=(ERDDAP_TS_FMT,)):
+        """Parse the NC_GLOBAL attribute attr of an info table as a UTC
+        datetime; None if it is missing or in none of the formats fmts."""
+        rows = info[
+            (info["Variable Name"] == "NC_GLOBAL") & (info["Attribute Name"] == attr)
+        ]
+        for fmt in fmts if not rows.empty else ():
+            try:
+                raw = rows["Value"].iloc[0]
+                return datetime.strptime(raw, fmt).replace(tzinfo=timezone.utc)
+            except (ValueError, TypeError):
+                continue
+        return None
+
+    def get_server_timestamp(self, dataset_id: str) -> Optional[datetime]:
+        """Fetch last-modified timestamp from the ERDDAP info endpoint."""
         try:
-            data = urlopen(url)
-            df = pd.read_csv(data)
+            info = self._info(dataset_id)
         except Exception as exc:
             logging.warning("Could not fetch info for %s: %s", dataset_id, exc)
             return None
-
-        nc_global = df[df["Variable Name"] == "NC_GLOBAL"]
         for attr in ("date_modified", "date_created", "date_issued"):
-            row = nc_global[nc_global["Attribute Name"] == attr]
-            if not row.empty:
-                raw_ts = row["Value"].iloc[0]
-                try:
-                    dt = datetime.strptime(raw_ts, ERDDAP_TS_FMT)
-                    return dt.replace(tzinfo=timezone.utc)
-                except (ValueError, TypeError):
-                    pass
+            ts = self._global_time(info, attr)
+            if ts is not None:
+                return ts
         return None
 
     def get_dataset_variables(self, dataset_id: str) -> set:
         """
         Return the set of variable names available in `dataset_id` by
-        querying the ERDDAP info endpoint.
-
-        It will return empty set on failure so callers can decide whether
-        to proceed or skip.
+        querying the ERDDAP info endpoint; an empty set on failure, so
+        callers can decide whether to proceed or skip.
         """
-        url = self._erddap.get_info_url(dataset_id=dataset_id, response="csv")
         try:
-            data = urlopen(url)
-            df = pd.read_csv(data)
-            return set(df[df["Row Type"] == "variable"]["Variable Name"].tolist())
+            info = self._info(dataset_id)
+            return set(info.loc[info["Row Type"] == "variable", "Variable Name"])
         except Exception as exc:
             logging.warning("%s: could not fetch variable list: %s", dataset_id, exc)
             return set()
 
+    def _get_dataset_time_range(
+        self, dataset_id: str
+    ) -> Optional[Tuple[datetime, datetime]]:
+        """Return (min_time, max_time) from NC_GLOBAL of the info endpoint."""
+        try:
+            info = self._info(dataset_id)
+        except Exception as exc:
+            logging.warning("Could not fetch time range for %s: %s", dataset_id, exc)
+            return None
+        fmts = (ERDDAP_TS_FMT, "%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%d")
+        t_start, t_end = (
+            self._global_time(info, f"time_coverage_{s}", fmts)
+            for s in ("start", "end")
+        )
+        if t_start is None or t_end is None:
+            logging.warning("%s: time_coverage_start/end missing.", dataset_id)
+            return None
+        return t_start, t_end
+
+    # ------------------------------------------------------------------ #
+    # Sync                                                               #
+    # ------------------------------------------------------------------ #
+
     def download(self) -> tuple:
-        """
-        Orchestrate the sync. Must be implemented by subclasses.
-        """
-        raise NotImplementedError("Subclasses must implement download().")
+        """Run the incremental sync of the server's datasets; return the
+        (completed, failed) counts."""
+        logging.info("Querying %s for dataset IDs...", self.server_url)
+        try:
+            dataset_ids = self.list_dataset_ids()
+        except Exception as exc:
+            logging.error("Failed to fetch dataset catalogue: %s", exc)
+            return 0, 0
+        if not dataset_ids:
+            logging.info("No datasets found on the server.")
+            return 0, 0
+        logging.info("Found %d dataset(s).", len(dataset_ids))
+
+        to_download, skipped_current, skipped_no_ts, skipped_bounds = (
+            self._build_download_queue(dataset_ids)
+        )
+        summary = (
+            f"{len(to_download)} file(s) to download, {skipped_current} already "
+            f"current, {skipped_bounds} outside constraint bounds, "
+            f"{skipped_no_ts} skipped (no server timestamp)"
+        )
+        if self.dryrun:
+            mode = "sync mode (timestamp check)" if self.sync else "download-only mode"
+            logging.info("Dry run [%s]: %s.", mode, summary)
+            for ds in to_download[:10]:
+                logging.info("  %s.parquet", ds)
+            if len(to_download) > 10:
+                logging.info("  ... and %d more.", len(to_download) - 10)
+            return len(to_download), 0
+        logging.info("%s.", summary)
+
+        completed = 0
+        for i, dataset_id in enumerate(to_download, 1):
+            logging.info("[%d/%d] %s", i, len(to_download), dataset_id)
+            completed += bool(
+                self._download_one(dataset_id, self._local_path(dataset_id))
+            )
+        failed = len(to_download) - completed
+        logging.info(
+            "Sync complete. Downloaded: %d, Failed: %d, Already current: %d.",
+            completed,
+            failed,
+            skipped_current,
+        )
+        return completed, failed
 
     def _build_download_queue(self, dataset_ids: list) -> tuple:
         """
@@ -388,192 +406,87 @@ class DownloaderERDDAP(Downloader):
         Returns (to_download, skipped_current, skipped_no_ts, skipped_bounds).
         Datasets whose catalogue bounds cannot match the constraints are
         dropped first (no requests needed), regardless of overwrite/sync.
-        Subclasses may override this if they need different queue-building logic.
-        default implementation covers the common case:
         - overwrite=True -> queue everything
         - sync=False   ->   queue only files missing locally
         - sync=True    ->   compare server vs local timestamps
         """
         to_download = []
-        skipped_current = 0
-        skipped_no_ts = 0
-        skipped_bounds = 0
-
+        skipped_current = skipped_no_ts = skipped_bounds = 0
+        n = len(dataset_ids)
         if self.sync:
-            logging.info(
-                "Checking %d dataset(s) against server timestamps...",
-                len(dataset_ids),
-            )
+            logging.info("Checking %d dataset(s) against server timestamps...", n)
+
+        def log(msg, *args, level=logging.INFO):
+            logging.log(level, "  [%d/%d] %s: " + msg, i, n, dataset_id, *args)
 
         for i, dataset_id in enumerate(dataset_ids, 1):
             if not self._intersects_constraints(dataset_id):
                 skipped_bounds += 1
-                logging.info(
-                    "  [%d/%d] %s: outside constraint bounds - skipped",
-                    i,
-                    len(dataset_ids),
-                    dataset_id,
-                )
+                log("outside constraint bounds - skipped")
                 continue
 
-            local_path = self._local_path(dataset_id)
-
-            if self.overwrite:
+            local_ts = self._local_timestamp(self._local_path(dataset_id))
+            if self.overwrite or local_ts is None:
                 to_download.append(dataset_id)
                 if self.sync:
-                    logging.info(
-                        "  [%d/%d] %s: overwrite - queued",
-                        i,
-                        len(dataset_ids),
-                        dataset_id,
+                    log(
+                        "overwrite - queued"
+                        if self.overwrite
+                        else "not found locally - queued"
                     )
-                continue
-
-            local_exists = self._local_timestamp(local_path) is not None
-
-            if not local_exists:
-                to_download.append(dataset_id)
-                if self.sync:
-                    logging.info(
-                        "  [%d/%d] %s: not found locally - queued",
-                        i,
-                        len(dataset_ids),
-                        dataset_id,
-                    )
-                continue
-
-            if not self.sync:
+            elif not self.sync:
                 skipped_current += 1
-                continue
-
-            # sync=True: compare timestamps
-            server_ts = self.get_server_timestamp(dataset_id)
-            if server_ts is None:
-                logging.warning(
-                    "  [%d/%d] %s: no server timestamp - skipped",
-                    i,
-                    len(dataset_ids),
-                    dataset_id,
-                )
+            elif (server_ts := self.get_server_timestamp(dataset_id)) is None:
+                log("no server timestamp - skipped", level=logging.WARNING)
                 skipped_no_ts += 1
-                continue
-
-            local_ts = self._local_timestamp(local_path)
-            if server_ts > local_ts:
-                logging.info(
-                    "  [%d/%d] %s: server newer (%s > %s) - queued",
-                    i,
-                    len(dataset_ids),
-                    dataset_id,
-                    server_ts.date(),
-                    local_ts.date(),
+            elif server_ts > local_ts:
+                log(
+                    "server newer (%s > %s) - queued", server_ts.date(), local_ts.date()
                 )
                 to_download.append(dataset_id)
             else:
-                logging.info(
-                    "  [%d/%d] %s: up to date (%s) - skipped",
-                    i,
-                    len(dataset_ids),
-                    dataset_id,
-                    local_ts.date(),
-                )
+                log("up to date (%s) - skipped", local_ts.date())
                 skipped_current += 1
 
         return to_download, skipped_current, skipped_no_ts, skipped_bounds
 
-    def _download_file(
-        self,
-        url: str,
-        local_path: Union[str, Path],
-        on_first_byte: Optional[Callable[[], None]] = None,
-    ) -> None:
-        """
-        Stream url to local_path, calling on_first_byte once the first data chunk arrives.
+    # ------------------------------------------------------------------ #
+    # Chunked download of one dataset                                    #
+    # ------------------------------------------------------------------ #
 
-        ERDDAP builds the full response in memory before sending anything, so the
-        first byte means the heavy work is done and the next chunk can start its
-        build. Uses a .tmp file so an interrupted download never corrupts the output.
-        """
-        local_path = Path(local_path)
-        tmp_path = local_path.with_name(local_path.name + ".tmp")
-        try:
-            t0 = time.monotonic()
-            bytes_written = 0
-            with requests.get(url, stream=True, timeout=HTTP_TIMEOUT) as response:
-                response.raise_for_status()
-                signaled = False
-                with open(tmp_path, "wb") as fh:
-                    for chunk in response.iter_content(chunk_size=STREAM_CHUNK_SIZE):
-                        if not signaled and chunk:
-                            signaled = True
-                            if on_first_byte is not None:
-                                on_first_byte()
-                        bytes_written += fh.write(chunk)
-            tmp_path.replace(local_path)
-            logging.info(
-                "%s: %.1f MiB in %.1fs.",
-                local_path.name,
-                bytes_written / 2**20,
-                time.monotonic() - t0,
-            )
-        except Exception:
-            tmp_path.unlink(missing_ok=True)
-            raise
-
-    def _download_file_with_retry(
-        self,
-        url: str,
-        local_path: Union[str, Path],
-        on_first_byte: Optional[Callable[[], None]] = None,
-    ) -> None:
+    def _download_file_with_retry(self, url, local_path, on_first_byte=None) -> None:
         """
         Wraps _download_file with retry logic for transient HTTP and network errors.
         """
-        last_exc = None
         for attempt in range(MAX_RETRIES + 1):
             try:
-                self._download_file(url, local_path, on_first_byte=on_first_byte)
-                return
-
-            except requests.exceptions.HTTPError as exc:
-                status = exc.response.status_code if exc.response is not None else None
-                if status not in RETRY_STATUS_CODES:
-                    raise
-                last_exc = exc
-
+                return self._download_file(
+                    url, local_path, on_first_byte=on_first_byte, timeout=HTTP_TIMEOUT
+                )
             except (
+                HTTPError,
                 ChunkedEncodingError,
                 RequestsConnectionError,
                 ReadTimeout,
             ) as exc:
-                last_exc = exc
-
-            if attempt < MAX_RETRIES:
-                wait = RETRY_BACKOFF[attempt]
-                status = (
-                    last_exc.response.status_code
-                    if isinstance(last_exc, requests.exceptions.HTTPError)
-                    and last_exc.response is not None
-                    else None
-                )
-                status_str = f" (HTTP {status})" if status else ""
+                status = _http_status(exc)
+                if isinstance(exc, HTTPError) and status not in RETRY_STATUS_CODES:
+                    raise
+                if attempt == MAX_RETRIES:
+                    raise
                 logging.warning(
                     "%s%s - retrying in %ds (attempt %d/%d): %s",
-                    type(last_exc).__name__,
-                    status_str,
-                    wait,
+                    type(exc).__name__,
+                    f" (HTTP {status})" if status else "",
+                    RETRY_BACKOFF[attempt],
                     attempt + 1,
                     MAX_RETRIES,
                     url,
                 )
-                time.sleep(wait)
+                time.sleep(RETRY_BACKOFF[attempt])
 
-        raise last_exc
-
-    def _download_one(self, dataset_id: str, local_path: Union[str, Path]) -> bool:
-        """
-        Download one dataset to `local_path` using parallel chunking.
-        """
+    def _download_one(self, dataset_id: str, local_path) -> bool:
+        """Download one dataset to `local_path` using parallel chunking."""
         # the catalogue bounds cached by list_dataset_ids() usually cover
         # this; the info endpoint is only asked when they don't
         b = self._dataset_bounds.get(dataset_id, {})
@@ -585,13 +498,8 @@ class DownloaderERDDAP(Downloader):
             logging.error("%s: cannot determine time range for chunking.", dataset_id)
             return False
 
-        t_start, t_end = time_range
-
-        if self.time_start is not None:
-            t_start = max(t_start, self.time_start)
-        if self.time_end is not None:
-            t_end = min(t_end, self.time_end)
-
+        t_start = max(time_range[0], self.time_start or time_range[0])
+        t_end = min(time_range[1], self.time_end or time_range[1])
         if t_start >= t_end:
             logging.info(
                 "%s: dataset time range is outside the requested "
@@ -622,23 +530,16 @@ class DownloaderERDDAP(Downloader):
                 t_start.date(),
                 t_end.date(),
             )
-
             tmp_dir = self.input_path / TMP_CHUNKS_DIR / dataset_id
             tmp_dir.mkdir(parents=True, exist_ok=True)
-
             try:
                 ok, got_413 = self._download_chunks_parallel(
                     dataset_id, windows, tmp_dir, local_path
                 )
             finally:
-                if tmp_dir.is_dir():
-                    shutil.rmtree(tmp_dir)
-
-            if ok:
-                return True
-            if not got_413:
-                return False
-
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+            if ok or not got_413:
+                return ok
             logging.warning(
                 "%s: still getting 413 at %dh chunks, trying smaller.",
                 dataset_id,
@@ -656,22 +557,23 @@ class DownloaderERDDAP(Downloader):
         self,
         dataset_id: str,
         windows: List[Tuple[datetime, datetime]],
-        tmp_dir: Union[str, Path],
-        local_path: Union[str, Path],
+        tmp_dir,
+        local_path,
     ) -> Tuple[bool, bool]:
         """
-        Download `windows` as parallel chunks using a first-byte gate.
+        Download `windows` as parallel chunks using a first-byte gate and
+        merge them into local_path; return (success, got a 413).
 
         Multiple chunks stream in parallel, but only one is in ERDDAP's heavy
         build phase at a time. See FirstByteGate.
         """
         chunk_jobs = []
         for i, (ws, we) in enumerate(windows):
-            chunk_path = Path(tmp_dir) / f"{dataset_id}_chunk_{i:04d}.parquet"
             url = self._safe_get_url(dataset_id, time_start=ws, time_end=we)
             if url is not None:
-                chunk_jobs.append((chunk_path, url))
-
+                chunk_jobs.append(
+                    (url, Path(tmp_dir) / f"{dataset_id}_chunk_{i:04d}.parquet")
+                )
         if not chunk_jobs:
             logging.error("%s: no valid chunk URLs.", dataset_id)
             return False, False
@@ -686,63 +588,44 @@ class DownloaderERDDAP(Downloader):
                 dataset_id,
             )
 
-        # each outcome is logged here, in the worker thread, at the moment it
-        # happens; the as_completed loop below only tallies results, so log
-        # timestamps reflect the actual event times.
+        # each outcome is logged in the worker thread, when it happens; the
+        # as_completed loop below only tallies results
         def _worker(url: str, path: Path, on_gate_release: Callable) -> None:
             try:
                 self._download_file_with_retry(url, path, on_first_byte=on_gate_release)
-            except requests.exceptions.HTTPError as exc:
-                status = exc.response.status_code if exc.response is not None else None
+            except Exception as exc:
+                status = _http_status(exc)
                 if status == 404:
                     logging.info(
-                        "%s: empty window (404, no data) - skipped.",
-                        path.name,
+                        "%s: empty window (404, no data) - skipped.", path.name
                     )
                 elif status == 413:
                     logging.warning(
-                        "%s: returned 413 - need smaller chunks.",
-                        path.name,
+                        "%s: returned 413 - need smaller chunks.", path.name
                     )
                 else:
                     logging.error("%s: failed: %s", path.name, exc)
-                raise
-            except Exception as exc:
-                logging.error("%s: failed: %s", path.name, exc)
                 raise
             finally:
                 on_gate_release()
 
         chunk_files = []
-        failed_chunks = 0
-        empty_chunks = 0
+        failed_chunks = empty_chunks = 0
         got_413 = False
-
         with ThreadPoolExecutor(max_workers=self.num_threads) as executor:
             future_to_path = {}
-            for chunk_path, url in chunk_jobs:
-                on_gate_release = gate.make_callback()
-                future = executor.submit(_worker, url, chunk_path, on_gate_release)
+            for url, chunk_path in chunk_jobs:
+                future = executor.submit(_worker, url, chunk_path, gate.make_callback())
                 future_to_path[future] = chunk_path
                 gate.wait()
-
-            # tally only; per-chunk outcomes were already logged by _worker
             for future in as_completed(future_to_path):
-                chunk_path = future_to_path[future]
-                try:
-                    future.result()
-                    chunk_files.append(chunk_path)
-                except requests.exceptions.HTTPError as exc:
-                    status = (
-                        exc.response.status_code if exc.response is not None else None
-                    )
-                    if status == 404:
-                        empty_chunks += 1
-                    else:
-                        if status == 413:
-                            got_413 = True
-                        failed_chunks += 1
-                except Exception:
+                exc = future.exception()
+                if exc is None:
+                    chunk_files.append(future_to_path[future])
+                elif _http_status(exc) == 404:
+                    empty_chunks += 1
+                else:
+                    got_413 = got_413 or _http_status(exc) == 413
                     failed_chunks += 1
 
         if not chunk_files:
@@ -758,18 +641,15 @@ class DownloaderERDDAP(Downloader):
                 return True, got_413
             logging.error("%s: no chunks downloaded.", dataset_id)
             return False, got_413
-
         if failed_chunks:
             logging.error(
-                "%s: %d/%d chunk(s) failed - aborting merge. "
-                "No partial file written.",
+                "%s: %d/%d chunk(s) failed - aborting merge. No partial file written.",
                 dataset_id,
                 failed_chunks,
                 len(chunk_jobs),
             )
             return False, got_413
 
-        chunk_files.sort()
         if empty_chunks:
             logging.info(
                 "%s: %d empty window(s) skipped (404, no data).",
@@ -777,21 +657,16 @@ class DownloaderERDDAP(Downloader):
                 empty_chunks,
             )
         logging.info("%s: merging %d chunk(s)...", dataset_id, len(chunk_files))
-
-        return self._merge_chunks(chunk_files, local_path, dataset_id), got_413
+        return self._merge_chunks(sorted(chunk_files), local_path, dataset_id), got_413
 
     def _merge_chunks(
-        self,
-        chunk_files: List[Path],
-        local_path: Union[str, Path],
-        dataset_id: str,
+        self, chunk_files: List[Path], local_path, dataset_id: str
     ) -> bool:
-        """
-        Concatenate sorted chunk parquet files into a single output file.
-        """
+        """Concatenate sorted chunk parquet files into a single output file."""
         try:
-            dfs = [pd.read_parquet(f) for f in chunk_files]
-            merged = pd.concat(dfs, ignore_index=True)
+            merged = pd.concat(
+                [pd.read_parquet(f) for f in chunk_files], ignore_index=True
+            )
             if "time" in merged.columns:
                 merged = merged.sort_values("time").reset_index(drop=True)
             merged.to_parquet(local_path, index=False)
@@ -800,63 +675,14 @@ class DownloaderERDDAP(Downloader):
             logging.error("%s: merge failed: %s", dataset_id, exc)
             return False
 
-    def _get_dataset_time_range(
-        self,
-        dataset_id: str,
-    ) -> Optional[Tuple[datetime, datetime]]:
-        """
-        Return (min_time, max_time) from NC_GLOBAL of the info endpoint.
-        """
-        url = self._erddap.get_info_url(dataset_id=dataset_id, response="csv")
-        try:
-            data = urlopen(url)
-            df = pd.read_csv(data)
-        except Exception as exc:
-            logging.warning("Could not fetch time range for %s: %s", dataset_id, exc)
-            return None
-
-        nc_global = df[df["Variable Name"] == "NC_GLOBAL"]
-
-        def _parse(attr: str) -> Optional[datetime]:
-            row = nc_global[nc_global["Attribute Name"] == attr]
-            if row.empty:
-                return None
-            raw = row["Value"].iloc[0]
-            for fmt in (
-                "%Y-%m-%dT%H:%M:%SZ",
-                "%Y-%m-%dT%H:%M:%S.%fZ",
-                "%Y-%m-%d",
-            ):
-                try:
-                    return datetime.strptime(raw, fmt).replace(tzinfo=timezone.utc)
-                except ValueError:
-                    continue
-            return None
-
-        t_start = _parse("time_coverage_start")
-        t_end = _parse("time_coverage_end")
-
-        if t_start is None or t_end is None:
-            logging.warning("%s: time_coverage_start/end missing.", dataset_id)
-            return None
-
-        return t_start, t_end
-
     def _filter_datasets(self, dataset_ids: list) -> list:
-        """
-        Default is no operation. Subclasses override this to filter the list.
-        """
+        """Default is no operation. Subclasses override this to filter the list."""
         return dataset_ids
 
     def _safe_get_url(
-        self,
-        dataset_id: str,
-        time_start: Optional[datetime] = None,
-        time_end: Optional[datetime] = None,
+        self, dataset_id, time_start=None, time_end=None
     ) -> Optional[str]:
-        """
-        Build the download URL, returning None on failure.
-        """
+        """Build the download URL, returning None on failure."""
         try:
             return self.get_dataset_url(dataset_id, time_start, time_end)
         except Exception as exc:
@@ -866,39 +692,25 @@ class DownloaderERDDAP(Downloader):
             return None
 
     def _local_path(self, dataset_id: str) -> Path:
-        """
-        Return the local file path for `dataset_id`.
-        Subclasses override to set filename and extension.
-        """
-        raise NotImplementedError("Subclasses must implement _local_path().")
+        """Return the local parquet file path for `dataset_id`."""
+        return self.input_path / f"{dataset_id}.parquet"
 
     @staticmethod
     def _split_window(
-        t_start: datetime,
-        t_end: datetime,
-        chunk_hours: int = 24,
+        t_start: datetime, t_end: datetime, chunk_hours: int = 24
     ) -> List[Tuple[datetime, datetime]]:
-        """
-        Split [t_start, t_end] into windows of *chunk_hours* hours.
-        """
-        windows = []
+        """Split [t_start, t_end] into windows of *chunk_hours* hours."""
         delta = timedelta(hours=chunk_hours)
-        current = t_start
-        while current < t_end:
-            window_end = min(current + delta, t_end)
-            windows.append((current, window_end))
-            current = window_end
-        return windows
+        starts = []
+        while t_start < t_end:
+            starts.append(t_start)
+            t_start += delta
+        return [(s, min(s + delta, t_end)) for s in starts]
 
     @staticmethod
-    def _local_timestamp(local_path: Union[str, Path]) -> Optional[datetime]:
-        """
-        Return filesystem mtime as UTC datetime, or None.
-        """
+    def _local_timestamp(local_path) -> Optional[datetime]:
+        """Return filesystem mtime as UTC datetime, or None."""
         local_path = Path(local_path)
         if not local_path.is_file():
             return None
         return datetime.fromtimestamp(local_path.stat().st_mtime, tz=timezone.utc)
-
-
-################################################################################################
