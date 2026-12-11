@@ -80,7 +80,7 @@ class ConverterArgoQC(Converter):
         adjusted = [p + x for p in self.param_basenames for x in sfx]
         ddf = ddf.drop(columns=[c for c in adjusted if c in ddf.columns])
         ddf = ddf.map_partitions(self.keep_pos_juld_best_values, self.param_basenames)
-        ddf = ddf.map_partitions(self.remove_all_NAs, self.param_basenames)
+        ddf = ddf.map_partitions(self.remove_empty_rows, self.param_basenames)
 
         def categorical(categories):
             categories = pd.Series(categories, dtype="string[pyarrow]")
