@@ -2,8 +2,8 @@
 
 ## @file test_converterNetCDF.py
 #
-# Tests for the conversion path of ConverterNetCDF on the Saildrones and
-# SprayGliders fixtures: converting split files must give the
+# Tests for the conversion path of ConverterNetCDF on the Saildrones,
+# OleanderXBT and SprayGliders fixtures: converting split files must give the
 # same rows as converting the whole files, including the Saildrones
 # CYCLE_NUMBER, which depends on each file's first timestamp; a file that fits
 # in one piece is read in place; tmp_path is removed at the end.
@@ -17,6 +17,7 @@ import pytest
 
 from crocolaketools.converter import converterNetCDF
 from crocolaketools.converter.converterNetCDF import check_nc
+from crocolaketools.converter.converterOleanderXBT import ConverterOleanderXBT
 from crocolaketools.converter.converterSaildrones import (
     MISSION_START_ATTR,
     ConverterSaildrones,
@@ -26,9 +27,12 @@ from crocolaketools.converter.converterSprayGliders import ConverterSprayGliders
 ##########################################################################
 
 #: converter, and size of each piece that splits every fixture file into
-#: several pieces (Saildrones: ~50 rows, SprayGliders: 12 profiles)
+#: several pieces (Saildrones: ~50 rows, OleanderXBT: 5 and 9 profiles,
+#: SprayGliders: 12 profiles). OleanderXBT's profile has no coordinate and
+#: its CYCLE_NUMBER is the profile position in the whole file.
 SPLITS = {
     "Saildrones": (ConverterSaildrones, 20),
+    "OleanderXBT": (ConverterOleanderXBT, 2),
     "SprayGliders": (ConverterSprayGliders, 5),
 }
 

@@ -12,6 +12,7 @@ import functools
 import warnings
 
 import dask
+import numpy as np
 import xarray as xr
 from dask.distributed import Lock
 
@@ -204,6 +205,11 @@ class ConverterNetCDF(Converter):
 
             self.make_tmp_path()
             print(f"Splitting {filename} into pieces of {size} {self.SPLIT_DIM}...")
+            if self.SPLIT_DIM not in ds.coords:
+                # without a coordinate, to_dataframe numbers the rows of each
+                # piece from 0: keep their position in the whole file, which
+                # dataset_to_df may use (OleanderXBT's CYCLE_NUMBER)
+                ds = ds.assign_coords({self.SPLIT_DIM: np.arange(n)})
             for var_name, key in repair_str_attrs(ds):
                 where = "global" if var_name is None else var_name
                 print(f"Repaired non-UTF-8 attribute {where}:{key} in {filename}")

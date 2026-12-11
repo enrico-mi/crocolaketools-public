@@ -19,9 +19,13 @@ from crocolaketools.converter.converterNetCDF import ConverterNetCDF
 class ConverterOleanderXBT(ConverterNetCDF):
     """class ConverterOleanderXBT: methods to generate parquet schemas for
     OleanderXBT netCDF files
+
+    The files are split along profile when split_size is set in datasets.yaml
+    (default: not split).
     """
 
     DB = "OleanderXBT"
+    SPLIT_DIM = "profile"
 
     # ------------------------------------------------------------------------------#
     ## Read dataset into a pandas dataframe

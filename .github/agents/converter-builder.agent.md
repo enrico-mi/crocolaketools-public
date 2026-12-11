@@ -193,7 +193,8 @@ assumptions:
   (`file_attrs()`), and is not a generic cast counter; verify whether that
   source-specific convention is appropriate before reusing it.
 - **OleanderXBT:** the simplest NetCDF converter: pressure calculation from
-  depth and removal of rows without temperature. Its source trajectory/profile fields
+  depth and removal of rows without temperature; the files can be split along
+  `profile` by setting `split_size` in `datasets.yaml`. Its source trajectory/profile fields
   provide the platform/cycle identity.
 - **SPOTS:** single CSV with both PHY and BGC variables, source WOCE flags,
   precision/accuracy error fields, and profile keys composed from site, cruise,
