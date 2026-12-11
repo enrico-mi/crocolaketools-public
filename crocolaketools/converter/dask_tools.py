@@ -35,6 +35,7 @@ if not hasattr(erddapy.erddapy, "_quote_string_constraints"):
 
     erddapy.erddapy._quote_string_constraints = _quote_string_constraints
 import argopy
+from argopy.utils.casting import cast_Argo_variable_type
 
 ##########################################################################
 
@@ -88,7 +89,7 @@ class daskTools:
         """
 
         try:
-            ds = xr.open_dataset(argo_file, engine="argo")  # loading into memory
+            ds = self.open_argo(argo_file)
 
             # updating data modes for BGC argo floats data
             if "PARAMETER_DATA_MODE" in ds.data_vars:
@@ -111,6 +112,16 @@ class daskTools:
 
     # ------------------------------------------------------------------------------#
     ## Performs conversion
+    def open_argo(self, argo_file):
+        """Open argo_file into memory as argopy's "argo" xarray engine does,
+        but cast (the slow step) only the variables that are kept"""
+        decode = dict(decode_timedelta=True, mask_and_scale=True, decode_cf=True)
+        time_coder = xr.coders.CFDatetimeCoder(use_cftime=False)
+        with xr.open_dataset(argo_file, decode_times=time_coder, **decode) as ds:
+            keep = set(self.VARS) | {"PARAMETER", "PARAMETER_DATA_MODE"}
+            ds = ds[[v for v in ds.data_vars if v in keep]].load()
+        return cast_Argo_variable_type(ds)
+
     def convert_to_parquet(self, flist=None, out_dir=None, chunk=None):
         """Performs conversion by building compute graph and triggering
         operations
