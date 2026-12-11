@@ -597,6 +597,8 @@ class Converter:
         Returns:
         ddf -- dask dataframe with the column profile_nb added
 
+        Raises ValueError if ddf lacks a column of cols.
+
         Example (SPOTS):
 
             def profile_key(df):
@@ -608,6 +610,12 @@ class Converter:
             )
         """
 
+        missing = [c for c in cols if c not in ddf.columns]
+        if missing:
+            raise ValueError(
+                f"{self.db} input must contain profile-identifying columns: "
+                + ", ".join(missing)
+            )
         rows = order(ddf[cols].drop_duplicates().compute())
         numbers = dict(zip(key(rows), rows.groupby(group).cumcount() + 1))
 
